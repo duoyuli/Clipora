@@ -1,0 +1,23 @@
+name: Release Clipora
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: clipora-release
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test, package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/release-mac.sh

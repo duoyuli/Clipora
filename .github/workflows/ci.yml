@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test
+        working-directory: frontend/macos
+        run: swift test --no-parallel
+      - name: Package and verify
+        run: bash frontend/macos/scripts/package.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Clipora-macOS
+          path: frontend/macos/dist/Clipora-macOS-*.dmg*
+          if-no-files-found: error
+          retention-days: 7
