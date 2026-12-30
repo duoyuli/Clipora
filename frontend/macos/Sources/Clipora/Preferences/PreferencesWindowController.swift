@@ -343,6 +343,10 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     private var permissionRow: SettingsRow?
     private var permissionButton: PillButton?
     private var launchRow: SettingsRow?
+    private var updateRow: SettingsRow?
+    private var updateButton: PillButton?
+    private var releaseButton: PillButton?
+    private var autoUpdateSwitch: NSSwitch?
 
     // Shortcut
     private var conflictBanner: PrefsConflictBanner?
@@ -580,6 +584,15 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
                                 #selector(menuBarToggled(_:)))
         addToPage(SettingsCard([launch.0, menuBar.0]))
 
+        let release = PillButton(title: L("更新内容", "What’s New"), style: .blueText, target: self, action: #selector(openReleasePage(_:)))
+        let update = PillButton(title: "", style: .secondary, target: self, action: #selector(updateTapped(_:)))
+        let version = SettingsRow(title: "Clipora \(AppIdentity.version)", note: " ", control: NSStackView(views: [release, update]))
+        let automatic = toggleRow(L("自动更新", "Update automatically"),
+                                  note: L("在后台下载，空闲时重新启动 Clipora 完成安装", "Download in the background, then restart Clipora when idle"),
+                                  #selector(autoUpdateToggled(_:)))
+        addToPage(SettingsCard([version, automatic.0]))
+        (updateRow, updateButton, releaseButton, autoUpdateSwitch) = (version, update, release, automatic.1)
+
         directPasteSwitch = direct.1
         permissionRow = permission
         alwaysPlainSwitch = plain.1
@@ -693,6 +706,27 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         refreshShortcut()
         refreshPermissionUI()
         refreshLaunchUI()
+        MainActor.assumeIsolated { refreshUpdateUI() }
+    }
+
+    @MainActor func refreshUpdateUI() {
+        guard let updater = app?.updater, currentTab == .general, let updateRow, let updateButton else { return }
+        let (text, action) = updater.status
+        var failed = false
+        if case .failed = updater.state { failed = true }
+        updateRow.setNote(text, color: failed ? Palette.warnOrange : Palette.textSecondary)
+        updateButton.isHidden = action == nil
+        switch action {
+        case .check: updateButton.title = L("检查更新", "Check Now")
+        case .download: updateButton.title = L("下载更新", "Download")
+        case .restart: updateButton.title = L("重启并更新", "Restart to Update")
+        case .retry: updateButton.title = L("重试", "Try Again")
+        case nil: break
+        }
+        releaseButton?.isHidden = updater.latest?.page == nil
+        autoUpdateSwitch?.state = app?.preferences.autoUpdate == true ? .on : .off
+        autoUpdateSwitch?.isEnabled = updater.enabled
+        finalizePageLayout()
     }
 
     private func refreshHistory() {
@@ -950,6 +984,21 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         let enabled = sender.state == .on
         app?.updatePreferences { $0.showMenuBarIcon = enabled }
         app?.applyMenuBarVisibility()
+    }
+
+    @MainActor @objc private func autoUpdateToggled(_ sender: NSSwitch) {
+        let enabled = sender.state == .on
+        app?.updatePreferences { $0.autoUpdate = enabled }
+        refreshUpdateUI()
+    }
+
+    @MainActor @objc private func updateTapped(_ sender: Any?) {
+        guard let updater = app?.updater, let action = updater.status.action else { return }
+        Task { await updater.perform(action) }
+    }
+
+    @MainActor @objc private func openReleasePage(_ sender: Any?) {
+        if let page = app?.updater.latest?.page, page.scheme == "https" { NSWorkspace.shared.open(page) }
     }
 
     @objc private func requestAccessibility(_ sender: Any?) {

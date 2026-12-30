@@ -18,7 +18,7 @@
 
 </div>
 
-Clipora 是一款原生 macOS 菜单栏应用。文字、链接、富文本、图片和文件引用都保存在这台 Mac 上。无需账号，没有云同步，在**偏好设置 → 通用**中可选简体中文或英文、浅色或深色。语言和外观默认跟随系统。
+Clipora 是一款原生 macOS 菜单栏应用。文字、链接、富文本、图片和文件引用都保存在这台 Mac 上。无需账号，没有云同步，只在检查和下载更新时访问 GitHub。在**偏好设置 → 通用**中可选简体中文或英文、浅色或深色。语言和外观默认跟随系统。
 
 ## 开始使用
 
@@ -47,6 +47,8 @@ Clipora 是一款原生 macOS 菜单栏应用。文字、链接、富文本、�
 
 **历史保留多久？** 默认保留 30 天，磁盘额度为 2 GB。钉起的卡片计入额度，自动清理时会保留。默认排除钥匙串访问，检测到 1Password 已安装时也会默认排除它。密码识别可能遗漏敏感内容，建议在偏好设置里排除涉及隐私的应用。
 
+**怎么更新？** Clipora 启动后不久会到 GitHub 检查一次，之后每小时检查一次。发现新版本就在后台下载，核对校验值和签名者，等这台 Mac 一分钟没有操作时再重启完成安装。想自己决定何时下载和重启，可以关闭**偏好设置 → 通用 → 自动更新**。上一个版本保留在数据目录的 `updates/previous` 中。设置里没有这一项的旧版本，需要先用 DMG 手动安装一次。
+
 **旧版历史在哪？** 新用户的数据保存在 `~/Library/Application Support/Clipora/`。升级前请先退出 Paste Native。如果 Clipora 目录还不存在，且 Application Support 下已有 `PasteNative/paste.sqlite`，Clipora 会直接沿用旧目录。请保留该目录，升级后重新检查直接粘贴权限和登录项。
 
 ## 构建与发布
@@ -59,10 +61,10 @@ just build
 just package
 ```
 
-工程在 [frontend/macos](frontend/macos)。`Sources/Clipora` 放 AppKit 界面，`Sources/CliporaCore` 放剪贴板处理、存储和系统服务，`Tests` 放测试。`Clipora.app`、DMG 和 SHA-256 校验文件均生成在 `frontend/macos/dist/`。
+工程在 [frontend/macos](frontend/macos)。`Sources/Clipora` 放 AppKit 界面，`Sources/CliporaCore` 放剪贴板处理、存储和系统服务，`Tests` 放测试。`Clipora.app`、DMG 和 SHA-256 校验文件、更新包和更新清单均生成在 `frontend/macos/dist/`。自行构建的版本不会自动更新。
 
-签名用 `~/.config/janus/signing/` 里的自签名证书（和 Janus 共用，可用 `CLIPORA_SIGNING_DIR` 换目录），更新后直接粘贴的权限仍然有效。没有证书时改用临时签名，每次更新都要重新授权。GitHub 上的工作流目前没有证书，正式版请在本机发布。
+签名用 `~/.config/janus/signing/` 里的自签名证书（和 Janus 共用，可用 `CLIPORA_SIGNING_DIR` 换目录），更新后直接粘贴的权限仍然有效。没有证书时改用临时签名，每次更新都要重新授权。已安装的应用只接受同一张证书签名的更新，缺少这张证书时 `just release-mac` 会拒绝发布。GitHub 上的工作流目前没有证书，正式版请在本机发布。
 
-本地发布时，更新 [Info.plist](frontend/macos/Resources/Info.plist) 中的版本号和构建号，提交并推送到 GitHub 的 `main` 分支。登录 GitHub CLI，确认工作区干净且与远端主分支一致，运行 `just release-mac`。脚本会跑测试、重新打包，创建 `vX.Y.Z` 版本并上传两个文件。标签已存在时会停止。
+本地发布时，更新 [Info.plist](frontend/macos/Resources/Info.plist) 中的版本号和构建号，提交并推送到 GitHub 的 `main` 分支。登录 GitHub CLI，确认工作区干净且与远端主分支一致，运行 `just release-mac`。脚本会跑测试、重新打包，创建 `vX.Y.Z` 版本并上传四个文件，已安装的应用约一小时内会收到更新。标签已存在时会停止。
 
-提交拉取请求或推送到 `main`、`ci/**` 分支时，CI 会自动测试和打包。也可以在 GitHub 的 **Actions → Release Clipora → Run workflow** 选择 `main` 发布。同一版本选一种发布方式即可。
+提交拉取请求或推送到 `main`、`ci/**` 分支时，CI 会自动测试和打包。**Actions → Release Clipora** 在配置证书之前会在发布前停止。

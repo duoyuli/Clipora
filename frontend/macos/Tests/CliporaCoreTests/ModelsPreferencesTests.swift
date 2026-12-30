@@ -22,6 +22,7 @@ struct ModelsPreferencesTests {
         #expect(p.directPaste == true)
         #expect(p.launchAtStartup == false)
         #expect(p.showMenuBarIcon == true)
+        #expect(p.autoUpdate == true)
         #expect(p.retentionDays == 30)
         #expect(p.diskQuotaMB == 2048)
         #expect(p.retentionSetup == .active)
@@ -115,6 +116,7 @@ struct ModelsPreferencesTests {
         p.directPaste = false
         p.launchAtStartup = true
         p.showMenuBarIcon = false
+        p.autoUpdate = false
         p.retentionDays = 90
         p.diskQuotaMB = 5120
         p.ignorePasswords = false

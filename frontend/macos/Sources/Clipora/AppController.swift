@@ -43,6 +43,21 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         }
     }
 
+    /// In-app updates. Idle in local builds, which have no update source.
+    @MainActor lazy var updater: Updater = {
+        // The new version must open the same library.
+        let isolated = paths.dataDir != AppPaths(dataDir: AppPaths.defaultDataDir()).dataDir
+        let updater = Updater(directory: paths.updatesDirectory,
+                              arguments: isolated ? [AppPaths.dataDirArgument, paths.dataDir.path] : [],
+                              automatic: _preferences.autoUpdate)
+        updater.isBusy = { [weak self] in self?.isBusyForUpdate ?? true }
+        updater.onChange = { [weak self] in
+            guard let self, self.isPrefsVisible else { return }
+            self.preferencesController.refreshUpdateUI()
+        }
+        return updater
+    }()
+
     // MARK: UI controllers
 
     let toast = ToastController()
@@ -141,6 +156,8 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
             self?.handleClipboardEvent(event)
         }
 
+        updater.start()
+
         let itemCount = (try? store.itemCount()) ?? 0
         NSLog("Clipora launched. dataDir=%@ items=%d openShelf=%d openPrefs=%d",
               paths.dataDir.path, itemCount, launchOptions.openShelf ? 1 : 0, launchOptions.openPrefs ? 1 : 0)
@@ -186,6 +203,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
             store.close()
             return
         }
+        MainActor.assumeIsolated { updater.stop() }
         services.clipboard.stop()
         cancelPendingPaste()
         services.automation.stopTracking()
@@ -248,6 +266,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
             refreshPresentation()
         }
         if old.directPaste != new.directPaste { cancelPendingPaste() }
+        if old.autoUpdate != new.autoUpdate { MainActor.assumeIsolated { updater.automatic = new.autoUpdate } }
         if isLaunched {
             if old.activation != new.activation || old.showMenuBarIcon != new.showMenuBarIcon {
                 updateStatusMenu()
@@ -361,6 +380,12 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         prefsItem.target = self
         menu.addItem(prefsItem)
 
+        if let title = MainActor.assumeIsolated({ updateMenuTitle }) {
+            let updateItem = NSMenuItem(title: title, action: #selector(statusUpdate(_:)), keyEquivalent: "")
+            updateItem.target = self
+            menu.addItem(updateItem)
+        }
+
         menu.addItem(.separator())
 
         let aboutItem = NSMenuItem(title: L("关于 Clipora", "About Clipora"), action: #selector(statusShowAbout(_:)), keyEquivalent: "")
@@ -437,6 +462,26 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
 
     @objc private func statusOpenPrefs(_ sender: Any?) {
         openPreferences(tab: .general)
+    }
+
+    /// nil in local builds, which do not update themselves.
+    @MainActor private var updateMenuTitle: String? {
+        guard updater.enabled else { return nil }
+        let new = updater.latest?.version ?? ""
+        switch updater.state {
+        case .ready: return L("重启并更新到 \(new)", "Restart to Update to \(new)")
+        case .available: return L("有新版本 \(new)…", "Version \(new) Available…")
+        default: return L("检查更新…", "Check for Updates…")
+        }
+    }
+
+    @MainActor @objc private func statusUpdate(_ sender: Any?) {
+        if updater.state == .ready {
+            Task { await updater.installNow() }
+        } else {
+            openPreferences(tab: .general)
+            if updater.state != .available { Task { await updater.check() } }
+        }
     }
 
     @objc private func statusShowAbout(_ sender: Any?) {
@@ -600,6 +645,15 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         } catch {
             toast.show(L("请手动退出并重新打开 Clipora", "Quit and reopen Clipora"), detail: error.localizedDescription, duration: 5)
         }
+    }
+
+    /// An update restarts Clipora only while nothing of it is in use and the Mac has been left alone
+    /// for a minute: anything copied during the restart would be missing from the history.
+    private var isBusyForUpdate: Bool {
+        guard let anyInput = CGEventType(rawValue: ~0) else { return true }
+        return shelfController.isShown || isPrefsVisible || dialogController.isOpen || quickLook.isOpen
+            || isMenuTracking || pendingPaste != nil || canUndo || NSApp.modalWindow != nil
+            || CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) < 60
     }
 
     func showAccessibilitySettings(request: Bool) {

@@ -18,7 +18,7 @@ then pick the one you need without leaving the app you're working in.
 
 </div>
 
-Clipora is a native macOS menu bar app. It keeps text, links, rich text, images and file references on your Mac. No account or cloud sync. In **Settings → General**, choose English or Simplified Chinese and a light or dark appearance. Both follow macOS by default.
+Clipora is a native macOS menu bar app. It keeps text, links, rich text, images and file references on your Mac. No account or cloud sync. It goes online only to check GitHub for updates. In **Settings → General**, choose English or Simplified Chinese and a light or dark appearance. Both follow macOS by default.
 
 ## Get started
 
@@ -47,6 +47,8 @@ Change ⇧⌘V in **Settings → General**. Combinations with several modifiers 
 
 **How long does history stay?** Defaults are 30 days and 2 GB. Pinned cards count toward the limit and survive automatic cleanup. Keychain Access is excluded by default. Clipora also excludes 1Password if installed. Password detection can miss secrets.
 
+**How does it update?** Clipora checks GitHub shortly after launch and then every hour. It downloads a new version in the background, verifies its checksum and signer, and restarts to install it once you have left the Mac alone for a minute. Turn off **Settings → General → Update automatically** to download and restart yourself. The version before stays in `updates/previous` in the data folder. Versions without this setting need one manual install from the DMG.
+
 **Where is my history?** New libraries live in `~/Library/Application Support/Clipora/`. When upgrading, quit Paste Native first. If the Clipora directory is absent and `PasteNative/paste.sqlite` exists under Application Support, Clipora continues using that library in place. Keep the old directory. Recheck Direct Paste permissions and login items after upgrading.
 
 ## Build and release
@@ -59,10 +61,10 @@ just build
 just package
 ```
 
-[frontend/macos](frontend/macos) contains the AppKit app in `Sources/Clipora`, clipboard logic, storage and system services in `Sources/CliporaCore`, and tests in `Tests`. The build writes `Clipora.app`, the DMG and its SHA-256 checksum to `frontend/macos/dist/`.
+[frontend/macos](frontend/macos) contains the AppKit app in `Sources/Clipora`, clipboard logic, storage and system services in `Sources/CliporaCore`, and tests in `Tests`. The build writes `Clipora.app`, the DMG with its SHA-256 checksum, and the update archive with its manifest to `frontend/macos/dist/`. Local builds never update themselves.
 
-Builds are signed with the self-signed certificate in `~/.config/janus/signing/` (shared with Janus; set `CLIPORA_SIGNING_DIR` to use another directory), so the Direct Paste permission survives updates. Without a certificate the app is signed ad hoc and each update needs permission again. The GitHub workflow has no certificate yet, so publish releases locally.
+Builds are signed with the self-signed certificate in `~/.config/janus/signing/` (shared with Janus; set `CLIPORA_SIGNING_DIR` to use another directory), so the Direct Paste permission survives updates. Without a certificate the app is signed ad hoc and each update needs permission again. Installed apps accept updates only from the same certificate, so `just release-mac` refuses to publish without it. The GitHub workflow has no certificate yet: publish releases locally.
 
-To publish, update both version fields in [Info.plist](frontend/macos/Resources/Info.plist), commit and push to GitHub's `main` branch. With GitHub CLI authenticated and a clean checkout matching that branch, run `just release-mac`. It tests, rebuilds and publishes a new `vX.Y.Z` release with both files. Existing tags are rejected.
+To publish, update both version fields in [Info.plist](frontend/macos/Resources/Info.plist), commit and push to GitHub's `main` branch. With GitHub CLI authenticated and a clean checkout matching that branch, run `just release-mac`. It tests, rebuilds and publishes a new `vX.Y.Z` release with all four files; installed apps pick it up within about an hour. Existing tags are rejected.
 
-CI tests and packages pull requests and pushes to `main` or `ci/**`. To publish from GitHub, run **Actions → Release Clipora → Run workflow** on `main` instead of publishing locally.
+CI tests and packages pull requests and pushes to `main` or `ci/**`. **Actions → Release Clipora** stops before publishing until it has the certificate.

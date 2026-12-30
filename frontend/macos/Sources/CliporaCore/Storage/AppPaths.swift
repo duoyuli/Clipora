@@ -47,6 +47,9 @@ public struct AppPaths: Equatable, Sendable {
     /// Backups of corrupt / incompatible databases: `<dataDir>/backups/`.
     public var backupsDirectory: URL { dataDir.appendingPathComponent("backups", isDirectory: true) }
 
+    /// In-app updates: a downloaded version, the one before (`previous/`) and `update.log`.
+    public var updatesDirectory: URL { dataDir.appendingPathComponent("updates", isDirectory: true) }
+
     public func attachmentURL(named name: String) -> URL {
         attachmentsDirectory.appendingPathComponent(name)
     }

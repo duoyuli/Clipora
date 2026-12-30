@@ -41,6 +41,10 @@ cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$EXECUTABLE_NAME"
 cp "$RESOURCES_DIR/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 cp "$ICNS_PATH" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP_BUNDLE/Contents/PkgInfo"
+# Only a release updates itself (release-mac.sh). A local build must not replace itself with one.
+if [ -n "${CLIPORA_UPDATE_URL:-}" ]; then
+    plutil -insert CliporaUpdateURL -string "$CLIPORA_UPDATE_URL" "$APP_BUNDLE/Contents/Info.plist"
+fi
 
 plutil -lint "$APP_BUNDLE/Contents/Info.plist" >/dev/null
 
