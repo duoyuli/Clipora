@@ -1,5 +1,37 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.2
+
+### 新功能
+
+- 可以按类型筛选了：点搜索框右端的按钮，选文本、链接、图片、富文本或文件，就只显示这一类。可以和搜索一起用，按 Esc 恢复显示全部。
+
+### 改进
+
+- 每次打开都会选中最新的一条，不再停在上次的位置。以前重装或重启后，可能一打开就跳到很早的记录。
+- 刚复制完马上打开 Clipora，新内容也会排在第一位。
+
+### 修复
+
+- 快速跳转时，有的卡片会显示成另一条的内容，照着粘贴会贴错。现在卡片显示的和贴出来的一致。
+
+<details><summary>English</summary>
+
+### New
+
+- Filter by type: click the button at the right end of the search box and choose text, links, images, rich text or files to see only those. It works together with search, and Esc shows everything again.
+
+### Improved
+
+- Clipora now always opens with the newest item selected instead of where you left off. Before, it could jump to a very old item after a reinstall or restart.
+- If you open Clipora right after copying something, the new item is already first.
+
+### Fixed
+
+- When jumping quickly through the history, some cards could show the content of another item, so pasting gave you something else. Cards now always show what they paste.
+
+</details>
+
 ## 2026.12.31.1
 
 ### 新功能

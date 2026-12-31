@@ -26,7 +26,7 @@ You copied a paragraph, then copied something else before pasting it. Open your 
 
 **Finding something from a few days ago**
 
-Open your history and type a few words you remember. You can also search by file name or by the app you copied from, such as “Safari”. Text inside images isn’t searchable.
+Open your history and type a few words you remember. You can also search by file name or by the app you copied from, such as “Safari”. Click the button at the right end of the search box to see only text, links, images, rich text or files. Text inside images isn’t searchable.
 
 **Keeping things you send all the time**
 
