@@ -1,5 +1,21 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.4
+
+### 修复
+
+- 从记事板切回剪贴板历史时，可能会跳到很早的一条。现在每次切换都从第一张卡片开始，在历史里就是最新的一条。
+- 删除当前打开的记事板后，也会回到历史里最新的一条。
+
+<details><summary>English</summary>
+
+### Fixed
+
+- Switching from a pinboard back to Clipboard History could jump to a very old item. Every switch now starts at the first card, which in the history is the newest one.
+- Deleting the pinboard you have open also takes you back to the newest item in the history.
+
+</details>
+
 ## 2026.12.31.3
 
 ### 改进
