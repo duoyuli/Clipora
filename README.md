@@ -16,6 +16,8 @@ Clipora remembers the text, links, images and files you copy. Press **⌘P** (cu
 
 ## What it’s good for
 
+### Everyday
+
 **Filling in forms without switching back and forth**
 
 A shipping form wants a name, phone number and address. Copy all three from the chat, switch to the form, then press **⌘P** in each field and pick the one you need. The order you copied them in doesn’t matter.
@@ -28,9 +30,35 @@ You copied a paragraph, then copied something else before pasting it. Open your 
 
 Open your history and type a few words you remember. You can also search by file name or by the app you copied from, such as “Safari”. Click the button at the right end of the search box to see only text, links, images, rich text or files. Text inside images isn’t searchable.
 
-**Keeping things you send all the time**
+### Coding
 
-For addresses, billing details or standard replies, right-click the card, choose **Pin to** and pick a pinboard. Automatic cleanup never removes pinned items.
+**Moving several pieces of code at once**
+
+Copy the function name, the config value and the error message one after another, then go back to your editor and paste each where it belongs. No need to switch back for every piece.
+
+**Keeping commands and snippets handy**
+
+For deploy commands, SQL queries or boilerplate, right-click the card, choose **Pin to** and pick a pinboard. Next time, type part of the command to find it. Automatic cleanup never removes pinned items.
+
+### Design
+
+**Keeping a project’s material together**
+
+Create a pinboard for each project, give it a name and color, and pin its brand color codes, reference links, icons and approved copy. Drag cards to reorder them. Files copied from Finder aren’t duplicated, so you can’t paste one after the original is moved or deleted.
+
+**Finding the right screenshot**
+
+Filter by **Image**, move through them with the arrow keys and press Space for a larger view before you paste.
+
+### Writing and messages
+
+**Gathering first, writing later**
+
+Copy quotes, figures and links as you research, then pull them in one by one as you write. Forgot where something came from? Press Space to see which app you copied it from and when.
+
+**Sending the same things over and over**
+
+Pin addresses, billing details and standard replies to one pinboard, and they’re ready to paste whenever you need them.
 
 **Pasting from the web without the formatting**
 
@@ -41,6 +69,8 @@ Right-click the card and choose **Paste as Plain Text** to drop the fonts and co
 **Your clipboard is never uploaded.** History is stored on this Mac in `~/Library/Application Support/Clipora/`. Clipora has no accounts, cloud sync or usage tracking.
 
 **It only goes online for updates.** Clipora asks GitHub for a new version every hour and downloads updates from there. These requests never include clipboard content. Turning off **Auto-update** stops automatic downloads, but not the check itself. Previewing a link doesn’t open the page.
+
+**Updates are verified before they’re installed.** Clipora checks each download against the SHA-256 published with the release and makes sure it’s signed with the same certificate as the version you’re running. If either check fails, the update isn’t installed.
 
 **Passwords are skipped by default.** Clipora ignores copies from common password managers, including 1Password, Bitwarden, Apple Passwords and Keychain Access, and anything another app marks as confidential. Detection can miss some passwords, so exclude any other apps you don’t want recorded in **Settings → Privacy**.
 
