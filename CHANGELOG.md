@@ -1,5 +1,29 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.3
+
+### 改进
+
+- 粘贴成功后不再弹出「已向某应用发送 ⌘V」。只有没贴成，或贴出来的和卡片不一样（比如跳过了已删除的文件）时才提示。
+
+### 修复
+
+- 使用 Dvorak 等键盘布局时，直接粘贴会按错键。现在会按当前布局找到 V 键。
+- 在 macOS 27.0 到 27.2 上，授权提示里的权限名称和系统设置里的对不上。现在显示为「设备控制和数据访问」。
+
+<details><summary>English</summary>
+
+### Improved
+
+- Clipora no longer shows "Sent ⌘V to…" after a successful paste. You only see a message when pasting didn't work, or when the result differs from the card, such as when a deleted file was skipped.
+
+### Fixed
+
+- With keyboard layouts such as Dvorak, direct paste pressed the wrong key. It now finds the V key in your current layout.
+- On macOS 27.0 to 27.2, the permission name Clipora showed didn't match System Settings. It now says "Device Control and Data Access".
+
+</details>
+
 ## 2026.12.31.2
 
 ### 新功能
