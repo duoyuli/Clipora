@@ -84,13 +84,3 @@ Right-click the card and choose **Paste as Plain Text** to drop the fonts and co
 1. [Download the DMG](https://github.com/duoyuli/Clipora/releases/latest), open it and drag Clipora into Applications.
 2. Open Clipora. This build is self-signed and hasn’t been notarized by Apple, so macOS may block it the first time. If you downloaded it from this repository, go to **System Settings → Privacy & Security** and click **Open Anyway**.
 3. To paste directly with Return, follow the permission prompt in **Settings → General**. Clipora uses this permission to press **⌘V** for you. Without it, Return copies the item and you press **⌘V** yourself.
-
-## Shortcuts
-
-| Action | Keys |
-| --- | --- |
-| Open history | **⌘P** (customizable) |
-| Select | **←** **→** |
-| Paste the selected item | **Return** |
-| Quick Look | **Space** |
-| Pin, delete or paste as plain text | Right-click a card |
