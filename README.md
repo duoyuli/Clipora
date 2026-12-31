@@ -4,39 +4,43 @@
 
 # Clipora
 
-**Press ⇧⌘V to paste something you copied a few steps ago.**
+**Clipboard history for Mac. Copy everything you need, then paste in any order.**
 
 [Download for macOS](https://github.com/duoyuli/Clipora/releases/latest) · [Release notes](CHANGELOG.md) · [简体中文](README.zh-CN.md)
 
+Requires Apple silicon and macOS 14 or later. This build is self-signed and hasn’t been notarized by Apple.
+
 </div>
 
-Clipora is a clipboard history app for the Mac menu bar. Say you copied a meeting link, then an agenda and a screenshot. While writing the invitation, press **⇧⌘V**, type part of the URL, select the link and press Return to paste it into your email.
+A friend sends their address, name and phone number in a chat. You copy all three, switch to the shipping form and see that it asks for their name first. You press **⌘V** and get the phone number. Back to the chat to find their name and address again.
 
-## Install and paste your first item
+With Clipora, you can stay on the form. Press **⇧⌘V** and all three items are there. Select the name and press Return, then paste the phone number and address in the order the form asks for them. It doesn’t matter how far the chat has scrolled since then.
 
-1. You’ll need an Apple silicon Mac running macOS 14 or later. Download and open the DMG, then drag Clipora into Applications. This build is self-signed and hasn’t been notarized by Apple.
-2. Open Clipora and copy a few lines of text separately. Press **⇧⌘V** or click the menu bar icon to see your history. Click once or use **← / →** to select a card without changing the clipboard. Press Space to preview it.
-3. Double-click a card or press Return to paste into the previous app. Direct Paste needs permission from macOS. Follow the prompt in Clipora to open System Settings. If you skip this step or turn off Direct Paste, press Return to copy, then **⌘V** in the original app.
+## Frequently asked questions
 
-If another app uses the shortcut, change it in **Settings → General** from the menu bar. You can also switch between English and Simplified Chinese or choose light or dark mode there.
+**Can I find an address I copied last week?**
 
-## Writing emails with Clipora
+Press **⇧⌘V** and type the street name to search. Clipora keeps history for 30 days by default. Older items may be cleared sooner if you reach the 2 GB limit.
 
-- **Leave web formatting behind.** Right-click a card with text from a webpage and choose **Paste as Plain Text** to drop the original fonts and colors. To do this every time, turn on **Settings → General → Always paste as plain text**.
-- **Reuse a link or a reply.** Right-click the card, choose **Pin to**, then select or create a pinboard. Open that pinboard next time you need the item. Pinned cards survive automatic cleanup.
+**Can I keep an address I share all the time?**
 
-## History and privacy
+Yes. Right-click its card, choose **Pin to** and pick a pinboard. You’ll find it there even after automatic cleanup.
 
-Clipora keeps text, links, rich text, images and file references on your Mac. There’s no account or cloud sync. Keep the original files because Clipora saves only references to them. History defaults to 30 days and a 2 GB storage limit. Pinned cards count toward that limit.
+**Can I paste text from a webpage without its fonts and colors?**
 
-Clipora excludes Keychain Access by default and adds 1Password to the default exclusions if it detects the app. Password detection can miss sensitive content. Use **Settings → Privacy** to exclude apps you don’t want Clipora to record from.
+Yes. Right-click the text card and choose **Paste as Plain Text**.
 
-## Updates and migration
+**Does Clipora upload my clipboard? What about passwords?**
 
-**Automatic updates** are on by default. Clipora checks GitHub, downloads new versions in the background and restarts itself to install them when your Mac is idle. To choose when to download and install, turn off **Settings → General → Update automatically**. If you installed an early build of 2026.12.31, reinstall once using the [current DMG](https://github.com/duoyuli/Clipora/releases/download/v2026.12.31/Clipora-macOS-2026.12.31.dmg) to get automatic updates.
+Your history stays on your Mac. No account is needed. Passwords that Clipora doesn’t recognize can end up in your history. Use **Privacy** settings to exclude your password manager and any other apps you’d like to keep out of your history.
 
-**Moving from Paste Native?** Quit Paste Native before opening Clipora. New libraries live in `~/Library/Application Support/Clipora/`. If that folder doesn’t exist and `~/Library/Application Support/PasteNative/paste.sqlite` does, Clipora uses the old folder in place. Keep the entire old folder and recheck Direct Paste permissions and login items after upgrading.
+**Why does pasting need permission?**
 
-## Build from source
+Direct Paste needs permission to press **⌘V** for you. You can skip it and press Return to copy the selected item, then **⌘V** to paste it yourself.
 
-Install Swift 6 or later and `just` on an Apple silicon Mac. Run `just test` and `just build` from the repository root. Local builds of the [macOS app](frontend/macos) don’t update automatically.
+<details>
+<summary>Used Paste Native before?</summary>
+
+Quit Paste Native before opening Clipora for the first time. Clipora may use your existing history in place, so keep the entire `~/Library/Application Support/PasteNative/` folder.
+
+</details>
