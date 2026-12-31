@@ -21,6 +21,7 @@ Clipora remembers the text, links, images and files you copy. Press **⌘P** (cu
 - **Fill in forms:** copy the name, phone number and address in one go, then press **⌘P** in each field.
 - **Recover what you copied over:** copied something else? The previous item is still in your history.
 - **Find something from days ago:** type a few words, an app or a file name, or show only one type.
+- **Save good prompts:** pin the ones worth keeping, then press **⌘P** to use them in any app.
 
 ### Coding
 
