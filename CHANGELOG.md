@@ -1,5 +1,29 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.5
+
+### 改进
+
+- 从微信等应用复制单张图片时，会保存图片本身，不再存成一个指向临时文件的文件卡片，原应用清理临时文件后也能继续用。如果 macOS 不允许 Clipora 读取那张图片，仍会存成文件。一次复制多张图片和 GIF 也仍按文件保存。
+
+### 修复
+
+- 从网页复制图片，尤其是大图，有时不会出现在历史记录里。
+- 有些应用复制大图时只提供未压缩的数据，超过 25 MB 就会被跳过。现在会先转成 PNG，转换后不超过 25 MB 就能保存。
+
+<details><summary>English</summary>
+
+### Improved
+
+- Copying a single image from WeChat and similar apps now saves the image itself instead of a file card that points to a temporary file, so it keeps working after the app cleans up. If macOS doesn't let Clipora read the image, it is still saved as a file. Several images copied at once, and GIFs, are also still saved as files.
+
+### Fixed
+
+- Images copied from web pages, especially large ones, sometimes didn't appear in the history.
+- Some apps offer large images only as uncompressed data, which was skipped above 25 MB. Clipora now converts it to PNG first and saves it if the result is 25 MB or less.
+
+</details>
+
 ## 2026.12.31.4
 
 ### 修复
