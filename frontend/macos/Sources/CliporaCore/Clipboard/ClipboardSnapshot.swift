@@ -8,6 +8,7 @@
 
 import Foundation
 import AppKit
+import UniformTypeIdentifiers
 
 /// Well-known pasteboard type markers used for privacy filtering and self-write detection.
 public enum PasteboardMarkers {
@@ -99,7 +100,36 @@ public struct ClipboardSnapshot: Equatable, Sendable {
                 entries.append(Entry(types: types, data: map))
             }
         }
-        return ClipboardSnapshot(entries: entries, changeCount: pasteboard.changeCount)
+        var snapshot = ClipboardSnapshot(entries: entries, changeCount: pasteboard.changeCount)
+        snapshot.loadPrivateImage(from: pasteboard)
+        return snapshot
+    }
+
+    /// Chat apps copy an image as a file in their own storage, which they later delete. Keep its bytes
+    /// so the parser can save an image. The URL is read as an object because that carries the access the
+    /// copying app gave; if macOS still refuses, the copy stays a file.
+    private mutating func loadPrivateImage(from pasteboard: NSPasteboard) {
+        let urls = ClipParser.fileURLs(from: self)
+        guard urls.count == 1, let type = ClipParser.privateImageType(of: urls[0]), !hasImageData,
+              let url = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first,
+              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= CaptureLimits.default.maxAttachmentBytes,
+              let data = try? Data(contentsOf: url), !data.isEmpty,
+              let index = entries.firstIndex(where: { !$0.data.isEmpty }) else { return }
+        entries[index].types.append(type)
+        entries[index].data[type] = data
+    }
+
+    private var hasImageData: Bool {
+        ClipParser.imageTypePriority.contains { data(for: $0.type)?.isEmpty == false }
+    }
+
+    /// The copying app has cleared the pasteboard but not finished filling it: nothing is there yet,
+    /// or an image is announced without its data.
+    public var isIncomplete: Bool {
+        isEmpty || entries.contains { entry in
+            ClipParser.imageTypePriority.contains { entry.types.contains($0.type) && entry.data[$0.type] == nil }
+        }
     }
 
     /// Flattened types across all entries (order preserved, duplicates possible).

@@ -23,6 +23,8 @@ import AppKit
 public final class SystemClipboardMonitor: ClipboardMonitoringService {
     /// Default polling interval.
     public static let defaultPollInterval: TimeInterval = 0.18
+    /// How long to wait for an app that cleared the pasteboard to finish filling it.
+    static let fillTimeout: TimeInterval = 5
 
     public let pollInterval: TimeInterval
     private let pasteboard: NSPasteboard
@@ -39,6 +41,7 @@ public final class SystemClipboardMonitor: ClipboardMonitoringService {
     private var handler: ((ClipboardEvent) -> Void)?
     private var lastChangeCount: Int
     private var lastChangeAt: Date?
+    private var filling: (changeCount: Int, since: Date, source: CaptureSource)?
     private var running = false
     private var lastExternalApp: ExternalAppInfo?
     private var activationObserver: NSObjectProtocol?
@@ -103,6 +106,7 @@ public final class SystemClipboardMonitor: ClipboardMonitoringService {
         running = true
         lastChangeCount = pasteboard.changeCount
         lastChangeAt = nil
+        filling = nil
         if lastExternalApp == nil, let seed = frontmostProvider(), !isSelf(seed) {
             // Seed from the current frontmost app (lock is held here).
             lastExternalApp = seed
@@ -173,23 +177,41 @@ public final class SystemClipboardMonitor: ClipboardMonitoringService {
             lock.unlock()
             return
         }
-        let eventTime = nowProvider()
-        let previous = lastChangeAt
-        let snapshot = ClipboardSnapshot.read(from: pasteboard)
-        let resolvedCount = snapshot.changeCount ?? currentCount
-        lastChangeCount = resolvedCount
-        lastChangeAt = eventTime
-        let own = ownWriteTracker.isOwnWrite(snapshot: snapshot)
-        let handlerCopy = handler
         lock.unlock()
         // Track the live frontmost app (external activations update the fallback target; self
         // is ignored) then resolve the source outside the lock.
         let frontmost = frontmostProvider()
         noteActivation(frontmost)
-        let source = makeSource(frontmost: frontmost, lastExternal: currentLastExternalApp())
+        let currentSource = makeSource(frontmost: frontmost, lastExternal: currentLastExternalApp())
+
+        lock.lock()
+        guard running else {
+            lock.unlock()
+            return
+        }
+        let now = nowProvider()
+        let snapshot = ClipboardSnapshot.read(from: pasteboard)
+        let resolvedCount = snapshot.changeCount ?? currentCount
+        // Clearing the pasteboard changes the count; filling it afterwards does not. A large image can
+        // take longer than a poll to arrive, so look again instead of taking the gap for the content.
+        let started = filling?.changeCount == resolvedCount ? filling : nil
+        let change = started ?? (resolvedCount, now, currentSource)
+        if snapshot.isIncomplete, now.timeIntervalSince(change.since) < Self.fillTimeout {
+            filling = change
+            lock.unlock()
+            return
+        }
+        filling = nil
+        let eventTime = change.since
+        let previous = lastChangeAt
+        lastChangeCount = resolvedCount
+        lastChangeAt = eventTime
+        let own = ownWriteTracker.isOwnWrite(snapshot: snapshot)
+        let handlerCopy = handler
+        lock.unlock()
         let event = ClipboardEvent(
             snapshot: snapshot,
-            source: source,
+            source: change.source,
             changeCount: resolvedCount,
             timestamp: eventTime,
             previousChangeAt: previous,

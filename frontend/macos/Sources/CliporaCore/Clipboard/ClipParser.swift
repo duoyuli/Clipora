@@ -307,17 +307,20 @@ public enum ClipParser {
 
         // 1. Files (single or multiple file URLs)
         let urls = fileURLs(from: snapshot)
-        if !urls.isEmpty {
+        let images = imageTypePriority.compactMap { candidate in
+            snapshot.data(for: candidate.type).flatMap { $0.isEmpty ? nil : (data: $0, uti: candidate.uti) }
+        }
+        let isPrivateImage = urls.count == 1 && privateImageType(of: urls[0]) != nil
+            && images.contains { $0.data.count <= limits.maxAttachmentBytes && imagePixelSize($0.data) != nil }
+        if !urls.isEmpty, !isPrivateImage {
             return .captured(makeFileClip(urls: urls, sourceName: sourceName, sourceBundleID: source.bundleID, now: now), logs: logs)
         }
 
         // 2. Image
-        var imageCandidate: (data: Data, uti: String)?
-        for candidate in imageTypePriority {
-            if let data = snapshot.data(for: candidate.type), !data.isEmpty {
-                imageCandidate = (data, candidate.uti)
-                break
-            }
+        var imageCandidate = images.first { $0.data.count <= limits.maxAttachmentBytes } ?? images.first
+        if let image = imageCandidate, image.data.count > limits.maxAttachmentBytes, let png = pngData(from: image.data), png.count <= limits.maxAttachmentBytes {
+            // Browsers may offer only an uncompressed TIFF, which passes the limit at about 4K.
+            imageCandidate = (png, "public.png")
         }
         if let image = imageCandidate {
             if image.data.count > limits.maxAttachmentBytes {
@@ -570,6 +573,27 @@ public enum ClipParser {
     }
 
     // MARK: Image
+
+    /// Pasteboard type of an image file that sits in an app's own storage or a temporary folder, where the
+    /// person never put it. GIFs stay files so they keep their animation when pasted.
+    static func privateImageType(of url: URL) -> NSPasteboard.PasteboardType? {
+        let path = url.resolvingSymlinksInPath().path
+        let library = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library").resolvingSymlinksInPath().path
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+        let folders = ["Containers", "Group Containers", "Caches"].map { "\(library)/\($0)/" } + [temporary + "/"]
+        guard folders.contains(where: path.hasPrefix),
+              let type = UTType(filenameExtension: url.pathExtension), type != .gif else { return nil }
+        return imageTypePriority.first { $0.uti == type.identifier }?.type
+    }
+
+    private static func pngData(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? output as Data : nil
+    }
 
     public static func imagePixelSize(_ data: Data) -> PixelSize? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),

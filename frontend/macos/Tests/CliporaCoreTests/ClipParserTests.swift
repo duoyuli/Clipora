@@ -128,6 +128,64 @@ struct ClipParserTests {
         #expect(clip.files.map(\.path) == [file.path])
     }
 
+    @Test("an image a chat app copies as a file in its own storage is saved as an image")
+    func privateImageFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { TestSupport.cleanup(dir) }
+        let board = NSPasteboard(name: NSPasteboard.Name("local.clipora.test.chat.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        func copy(_ urls: [URL]) throws -> CapturedClip {
+            board.clearContents()
+            board.writeObjects(urls.map { $0 as NSURL })
+            return try #require(TestSupport.parse(ClipboardSnapshot.read(from: board)))
+        }
+        let png = TestSupport.makePNGData(width: 12, height: 8)
+        let image = dir.appendingPathComponent("a.png")
+        try png.write(to: image)
+        let clip = try copy([image])
+        #expect(clip.kind == .image)
+        #expect(clip.payloadData == png)
+        #expect(clip.payloadType == "public.png")
+        #expect(clip.imageSize == PixelSize(width: 12, height: 8))
+
+        // Everything else stays a file: several images, animations, broken or missing images, documents.
+        let second = dir.appendingPathComponent("b.png")
+        try png.write(to: second)
+        #expect(try copy([image, second]).kind == .file)
+        for (name, data) in [("a.gif", png), ("broken.png", Data("no".utf8)), ("a.txt", Data("text".utf8))] {
+            let url = dir.appendingPathComponent(name)
+            try data.write(to: url)
+            #expect(try copy([url]).kind == .file, "\(name)")
+        }
+        #expect(try copy([dir.appendingPathComponent("gone.png")]).kind == .file)
+    }
+
+    @Test("only app storage and temporary folders count as private")
+    func privateImageLocations() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        func type(_ path: String) -> NSPasteboard.PasteboardType? { ClipParser.privateImageType(of: home.appendingPathComponent(path)) }
+        #expect(type("Library/Containers/com.example.chat/Data/a.png") == .png)
+        #expect(type("Library/Caches/Chat/a.jpg")?.rawValue == "public.jpeg")
+        #expect(type("Library/Group Containers/chat/a.heic")?.rawValue == "public.heic")
+        #expect(type("Desktop/a.png") == nil)
+        #expect(type("Downloads/a.jpg") == nil)
+        #expect(type("Library/Mobile Documents/a.png") == nil)
+        #expect(type("Library/Containers/com.example.chat/Data/a.gif") == nil)
+        #expect(type("Library/Containers/com.example.chat/Data/a.pdf") == nil)
+    }
+
+    @Test("an uncompressed TIFF over the limit is saved as PNG")
+    func oversizedTIFF() throws {
+        let tiff = TestSupport.makeTIFFData(width: 200, height: 200)
+        let limits = CaptureLimits(maxAttachmentBytes: tiff.count - 1)
+        let clip = try #require(TestSupport.parse(TestSupport.snapshot([(.tiff, tiff)]), limits: limits))
+        #expect(clip.kind == .image)
+        #expect(clip.payloadType == "public.png")
+        #expect(clip.imageSize == PixelSize(width: 200, height: 200))
+        #expect(clip.byteSize < tiff.count)
+    }
+
     @Test("styled RTF becomes rich text; plain RTF falls back to text")
     func richTextClassification() throws {
         let styled = TestSupport.snapshot([

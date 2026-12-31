@@ -107,6 +107,66 @@ struct ClipboardMonitorTests {
         #expect(events[2].snapshot.hasType(PasteboardMarkers.ownWrite) == false)
     }
 
+    @Test("an image written after the clipboard was cleared is still captured, once")
+    func slowImageWrite() throws {
+        let named = TestNamedPasteboard("monitor-slow")
+        let pb = named.pasteboard
+        let clock = MutableClock()
+        var frontmost = ServicesTestSupport.textEdit
+        let monitor = SystemClipboardMonitor(pasteboard: pb, pollInterval: 60, frontmostProvider: { frontmost }, nowProvider: { clock.now })
+        var events: [ClipboardEvent] = []
+        monitor.start { events.append($0) }
+        defer { monitor.stop() }
+
+        // A browser clears first, then spends a while encoding the image.
+        let copiedAt = clock.now
+        let count = pb.clearContents()
+        monitor.pollNow()
+        clock.advance(0.4)
+        monitor.pollNow()
+        #expect(events.isEmpty)
+
+        // The person has moved on to another app by the time the image arrives.
+        frontmost = ExternalAppInfo(bundleID: "com.example.other", name: "Other", pid: 4343, bundleURL: nil)
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let item = NSPasteboardItem()
+        item.setData(try #require(rep.representation(using: .png, properties: [:])), forType: .png)
+        pb.writeObjects([item])
+        #expect(pb.changeCount == count)
+        clock.advance(0.2)
+        monitor.pollNow()
+        monitor.pollNow()
+        #expect(events.count == 1)
+        let event = try #require(events.first)
+        #expect(ClipParser.parse(snapshot: event.snapshot, source: event.source)?.kind == .image)
+        #expect(event.source.appName == "TextEdit")
+        #expect(event.timestamp == copiedAt)
+    }
+
+    @Test("a clipboard that stays empty stops being watched and does not block the next copy")
+    func emptyClipboard() {
+        let named = TestNamedPasteboard("monitor-empty")
+        let clock = MutableClock()
+        let monitor = SystemClipboardMonitor(pasteboard: named.pasteboard, pollInterval: 60,
+                                             frontmostProvider: { ServicesTestSupport.textEdit }, nowProvider: { clock.now })
+        var events: [ClipboardEvent] = []
+        monitor.start { events.append($0) }
+        defer { monitor.stop() }
+        named.pasteboard.clearContents()
+        monitor.pollNow()
+        clock.advance(6)
+        monitor.pollNow()
+        monitor.pollNow()
+        #expect(events.map(\.snapshot.isEmpty) == [true])
+        named.pasteboard.clearContents()
+        monitor.pollNow()
+        named.writeExternalString("next")
+        monitor.pollNow()
+        #expect(events.count == 2)
+        #expect(events.last?.snapshot.string(for: .string) == "next")
+    }
+
     @Test("stop halts callbacks and start/stop are idempotent")
     func stopAndIdempotentStart() {
         let named = TestNamedPasteboard("monitor-stop")
