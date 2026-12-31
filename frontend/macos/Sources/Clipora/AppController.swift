@@ -920,7 +920,8 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         }
         cancelPendingPaste()
         if posted {
-            toast.show(L("已向 \(target.info.name) 发送 ⌘V", "Sent ⌘V to \(target.info.name)"), detail: notices.isEmpty ? nil : notices.joined(separator: "\n"), duration: 2)
+            // The pasted content is its own confirmation; only speak up when it differs from the card.
+            if !notices.isEmpty { toast.show(notices.joined(separator: "\n"), duration: 3.2) }
         } else if !services.pasteboard.stillOwnsWrite(count) {
             toast.show(L("剪贴板已更新，请重新选择卡片", "Clipboard changed. Select the card again."))
         } else {

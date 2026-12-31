@@ -17,16 +17,25 @@ import Foundation
 import AppKit
 import CoreGraphics
 import ApplicationServices
+import Carbon
 
 public final class SystemPasteAutomation: PasteAutomationService {
-    /// Key code for the ANSI V key (kVK_ANSI_V = 0x09), used for the synthetic ⌘V.
+    /// Key code for the ANSI V key (kVK_ANSI_V = 0x09): ⌘V on QWERTY, and the fallback when no layout types "v".
     public static let ansiVKeyCode: CGKeyCode = 0x09
     /// System Settings deep link for Privacy & Security › Accessibility.
     public static let accessibilitySettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
 
     public static var permissionPaneName: String {
-        if #available(macOS 27, *) { return L("系统与App保护覆盖", "System & App Protection Override") }
-        return L("辅助功能", "Accessibility")
+        permissionPaneName(for: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// macOS 27.0 and 27.3 each renamed this pane.
+    static func permissionPaneName(for version: OperatingSystemVersion) -> String {
+        switch (version.majorVersion, version.minorVersion) {
+        case (..<27, _): return L("辅助功能", "Accessibility")
+        case (27, ..<3): return L("设备控制和数据访问", "Device Control and Data Access")
+        default: return L("系统与App保护覆盖", "System & App Protection Override")
+        }
     }
 
     public typealias KeyEventPoster = (CGEvent, pid_t) -> Void
@@ -42,6 +51,7 @@ public final class SystemPasteAutomation: PasteAutomationService {
     private let settingsOpener: (URL) -> Bool
     private let activateHandler: (ExternalAppInfo) -> Bool
     private let keyEventPoster: KeyEventPoster
+    private let pasteKeyCode: () -> CGKeyCode
 
     private var observer: NSObjectProtocol?
     private var tracking = false
@@ -55,7 +65,8 @@ public final class SystemPasteAutomation: PasteAutomationService {
                   settingsOpener: { NSWorkspace.shared.open($0) },
                   activateHandler: SystemPasteAutomation.liveActivate,
                   keyEventPoster: { event, pid in event.postToPid(pid) },
-                  postAccess: { CGPreflightPostEventAccess() })
+                  postAccess: { CGPreflightPostEventAccess() },
+                  pasteKeyCode: SystemPasteAutomation.livePasteKeyCode)
     }
 
     /// Injectable initializer for ServicesTests and other callers.
@@ -67,8 +78,10 @@ public final class SystemPasteAutomation: PasteAutomationService {
                 settingsOpener: @escaping (URL) -> Bool,
                 activateHandler: @escaping (ExternalAppInfo) -> Bool,
                 keyEventPoster: @escaping KeyEventPoster,
-                postAccess: @escaping () -> Bool = { true }) {
+                postAccess: @escaping () -> Bool = { true },
+                pasteKeyCode: @escaping () -> CGKeyCode = { SystemPasteAutomation.ansiVKeyCode }) {
         self.postAccess = postAccess
+        self.pasteKeyCode = pasteKeyCode
         self.ownPID = ownPID
         self.ownBundleID = ownBundleID
         self.frontmostProvider = frontmostProvider
@@ -105,6 +118,34 @@ public final class SystemPasteAutomation: PasteAutomationService {
         if running.isActive { return true }
         NSApplication.shared.yieldActivation(to: running)
         return running.activate(from: .current, options: [])
+    }
+
+    /// The key that types "v" with ⌘ held in the current keyboard layout. Layouts without a Latin "v"
+    /// use the ASCII-capable layout macOS pairs with them. Text Input Sources must be read on the main thread.
+    public static func livePasteKeyCode() -> CGKeyCode {
+        guard Thread.isMainThread else { return ansiVKeyCode }
+        for source in [TISCopyCurrentKeyboardLayoutInputSource(), TISCopyCurrentASCIICapableKeyboardLayoutInputSource()] {
+            if let source = source?.takeRetainedValue(), let code = pasteKeyCode(in: source) { return code }
+        }
+        return ansiVKeyCode
+    }
+
+    static func pasteKeyCode(in source: TISInputSource) -> CGKeyCode? {
+        guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+        return data.withUnsafeBytes { bytes in
+            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+            // Try the usual position first: some layouts type "v" with more than one key.
+            return ([ansiVKeyCode] + Array(0..<128)).first { code in
+                var deadKeys: UInt32 = 0
+                var length = 0
+                var characters = [UniChar](repeating: 0, count: 4)
+                let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), UInt32(cmdKey >> 8),
+                                            UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                            &deadKeys, characters.count, &length, &characters)
+                return status == noErr && String(utf16CodeUnits: characters, count: length).lowercased() == "v"
+            }
+        }
     }
 
     public var axTrusted: Bool { axTrustedProvider() }
@@ -157,8 +198,9 @@ public final class SystemPasteAutomation: PasteAutomationService {
     public func simulatePasteKeystroke(to pid: pid_t, stillValid: () -> Bool) -> Bool {
         // Live check each time: the user may grant/revoke Accessibility at any moment (AC-28).
         guard pid > 0, pid != ownPID, accessibilityStatus == .granted else { return false }
-        guard let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: Self.ansiVKeyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: Self.ansiVKeyCode, keyDown: false) else {
+        let key = pasteKeyCode()
+        guard let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else {
             return false
         }
         keyDown.flags = .maskCommand

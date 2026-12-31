@@ -9,6 +9,7 @@
 
 import Foundation
 import AppKit
+import Carbon
 import CoreGraphics
 import Testing
 @testable import CliporaCore
@@ -100,6 +101,47 @@ struct PasteAutomationTests {
         #expect(!service.simulatePasteKeystroke(to: target.pid + 1, stillValid: { true }))
         #expect(!service.simulatePasteKeystroke(to: target.pid, stillValid: { false }))
         #expect(poster.events.isEmpty)
+    }
+
+    @Test("⌘V uses the key the current layout asks for")
+    func postsLayoutKey() {
+        let poster = RecordingKeyEventPoster()
+        let target = ServicesTestSupport.textEdit
+        let service = SystemPasteAutomation(ownPID: 900, ownBundleID: AppIdentity.bundleID,
+            frontmostProvider: { target }, axTrustedProvider: { true }, permissionPrompter: {},
+            settingsOpener: { _ in false }, activateHandler: { _ in false },
+            keyEventPoster: poster.post, pasteKeyCode: { CGKeyCode(kVK_ANSI_Period) })
+        #expect(service.simulatePasteKeystroke(to: target.pid, stillValid: { true }))
+        #expect(poster.events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [Int64(kVK_ANSI_Period), Int64(kVK_ANSI_Period)])
+    }
+
+    @Test("the V key is found in each keyboard layout with ⌘ held", arguments: [
+        ("com.apple.keylayout.US", kVK_ANSI_V),
+        ("com.apple.keylayout.ABC", kVK_ANSI_V),
+        ("com.apple.keylayout.French", kVK_ANSI_V),
+        ("com.apple.keylayout.Dvorak", kVK_ANSI_Period),
+        // Types Dvorak but keeps QWERTY positions while ⌘ is held.
+        ("com.apple.keylayout.DVORAK-QWERTYCMD", kVK_ANSI_V),
+    ])
+    @MainActor
+    func layoutKey(id: String, expected: Int) throws {
+        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+        let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]
+        let source = try #require(sources?.first)
+        #expect(SystemPasteAutomation.pasteKeyCode(in: source) == CGKeyCode(expected))
+    }
+
+    @Test("the permission pane is named as each macOS version shows it", arguments: [
+        (14, 0, ["辅助功能", "Accessibility"]),
+        (26, 4, ["辅助功能", "Accessibility"]),
+        (27, 0, ["设备控制和数据访问", "Device Control and Data Access"]),
+        (27, 2, ["设备控制和数据访问", "Device Control and Data Access"]),
+        (27, 3, ["系统与App保护覆盖", "System & App Protection Override"]),
+        (28, 0, ["系统与App保护覆盖", "System & App Protection Override"]),
+    ])
+    func paneName(major: Int, minor: Int, names: [String]) {
+        let version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
+        #expect(names.contains(SystemPasteAutomation.permissionPaneName(for: version)))
     }
 
     @Test("requestAccessibilityPermission only prompts when prompt == true (injected prompter)")
