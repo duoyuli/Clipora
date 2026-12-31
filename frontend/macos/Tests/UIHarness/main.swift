@@ -1135,18 +1135,19 @@ check(sv.query.isEmpty && sv.visibleItems.count == 5, "Esc with a query clears t
 sv.selectFirst(persist: false)
 
 // --------------------------------------------------------------------------------------------
-// 3. Board switching + selection preservation + cycle clamping
+// 3. Board switching selects the first card + cycle clamping
 // --------------------------------------------------------------------------------------------
 print("--- boards: switching & selection ---")
 sv.selectItem(linkItem.id, scroll: false, persist: false)
 sv.applyBoard(inspiration.id)
 check(sv.currentBoard.id == inspiration.id, "applyBoard switches to 灵感")
 check(sv.visibleItems.map(\.id) == [textItem.id, linkItem.id, imageItem.id], "灵感 shows its 3 pinned cards in drag order")
-check(sv.selectedID == linkItem.id, "selection preserved across board switch when card is still visible")
+check(sv.selectedID == textItem.id, "switching boards selects the first card")
 check(sv.tabViews.first(where: { $0.board.id == inspiration.id })?.isSelectedTab == true, "灵感 tab marked selected")
 snapshot(shelfViewport(), "shelf-board")
+sv.selectItem(linkItem.id, scroll: false, persist: false)
 sv.applyBoard(Board.systemID)
-check(sv.selectedID == linkItem.id, "selection preserved switching back to system board")
+check(sv.selectedID == sv.visibleItems.first?.id && sv.selectedID != linkItem.id, "switching back to history selects the newest card")
 check(sv.visibleItems.count == 5, "system board restored to 5 cards")
 
 sv.selectFirst(persist: false)

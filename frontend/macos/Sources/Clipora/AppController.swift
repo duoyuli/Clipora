@@ -1115,6 +1115,16 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         }
     }
 
+    @discardableResult
+    func deleteBoard(_ board: Board) throws -> BoardDeletionResult {
+        let wasOpen = _preferences.lastBoardID == board.id
+        let result = try store.deleteBoard(id: board.id)
+        reloadPreferencesFromStore()
+        // Deleting the open board switches to the history, which starts at the newest card.
+        shelfController.shelfView.reloadData(persist: true, resetScroll: true, forceFirstSelection: wasOpen)
+        return result
+    }
+
     private func confirmDeleteBoard(board: Board) {
         dialogController.presentConfirm(
             title: L("删除 Pinboard「\(board.name)」？", "Delete “\(board.name)”?"),
@@ -1124,9 +1134,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
             onConfirm: { [weak self] in
                 guard let self else { return }
                 do {
-                    let result = try self.store.deleteBoard(id: board.id)
-                    self.reloadPreferencesFromStore()
-                    self.shelfController.shelfView.reloadData(preferredSelection: self.shelfController.shelfView.selectedID, persist: true, resetScroll: true)
+                    let result = try self.deleteBoard(board)
                     self.toast.show(L("已删除 Pinboard「\(result.boardName)」", "Deleted “\(result.boardName)”"))
                     if self.preferencesController.isVisible { self.preferencesController.refreshAll() }
                 } catch {

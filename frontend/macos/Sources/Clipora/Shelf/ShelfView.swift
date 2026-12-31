@@ -1099,13 +1099,13 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     func applyBoard(_ boardID: String) {
         lastClickedID = nil
         guard boards.contains(where: { $0.id == boardID }) else { return }
-        let previousSelection = selectedID
         app?.updatePreferences { $0.lastBoardID = boardID }
         setQueryProgrammatically("")
         query = ""
         kindFilter = nil
         selectedID = nil
-        reloadData(preferredSelection: previousSelection, persist: true, resetScroll: true)
+        // Don't carry the selection over: a pinned card can be very old in the history.
+        reloadData(persist: true, resetScroll: true, forceFirstSelection: true)
         focusSearch()
     }
 

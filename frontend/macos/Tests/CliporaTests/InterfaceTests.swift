@@ -267,6 +267,49 @@ extension InterfaceTests {
         #expect(second.preferences.selectedItemID == newest)
     }
 
+    @Test func switchingBoardsSelectsTheFirstCard() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        var ids: [String] = []  // Newest first, as shown.
+        for n in (0..<30).reversed() {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data("card \(n)".utf8)])
+            let captured = try #require(ClipParser.parse(snapshot: snap, source: .unknown))
+            ids.insert(try app.store.save(captured).item.id, at: 0)
+        }
+        let board = try app.store.createBoard(name: "Often", colorHex: BoardColors.palette[0].hex)
+        let other = try app.store.createBoard(name: "Other", colorHex: BoardColors.palette[1].hex)
+        _ = try app.store.pin(itemID: ids[29], toBoard: board.id)
+        let shelf = app.shelfController.shelfView
+        shelf.frame = NSRect(x: 0, y: 0, width: 1200, height: 340)
+        shelf.prepareForShow()
+
+        // The pinned card is also the oldest one in the history.
+        shelf.applyBoard(board.id)
+        #expect(shelf.selectedID == ids[29])
+        shelf.applyBoard(Board.systemID)
+        #expect(shelf.selectedID == ids[0])
+        #expect(app.preferences.selectedItemID == ids[0])
+        #expect(shelf.railScroll.contentView.bounds.minX == 0)
+
+        // Deleting a board that isn't open leaves the selection alone.
+        shelf.selectLast()
+        try app.deleteBoard(other)
+        #expect(shelf.selectedID == ids[29])
+
+        // Deleting the open board goes back to the history.
+        shelf.applyBoard(board.id)
+        #expect(shelf.selectedID == ids[29])
+        try app.deleteBoard(board)
+        #expect(app.preferences.lastBoardID == Board.systemID)
+        #expect(shelf.selectedID == ids[0])
+        #expect(shelf.railScroll.contentView.bounds.minX == 0)
+    }
+
     @Test func filterByKind() throws {
         _ = NSApplication.shared
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
