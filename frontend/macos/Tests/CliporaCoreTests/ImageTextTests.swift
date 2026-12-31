@@ -122,7 +122,9 @@ struct ImageTextTests {
                 sizes.append(urls.count)
                 return urls.map { _ in "" }
             }
-            for _ in 0..<4 { indexer.readBatch() }
+            // The rest of a backlog follows soon, then it is every ten minutes again.
+            #expect(indexer.readBatch())
+            for _ in 0..<3 { #expect(!indexer.readBatch()) }
             #expect(sizes == [ImageTextIndexer.batchSize, 3])
         }
     }
@@ -132,6 +134,7 @@ struct ImageTextTests {
         try withStore { store, _ in
             let items = try (0..<4).map { try image(store, $0) }
             ImageTextIndexer(store: store) { _ in nil }.readBatch()
+            #expect(!ImageTextIndexer(store: store) { _ in nil }.readBatch())
             #expect(try store.imagesWithoutText(limit: 10).count == 4)
             // Newest first: 3 is read, 2 crashes.
             ImageTextIndexer(store: store) { _ in ["three"] }.readBatch()

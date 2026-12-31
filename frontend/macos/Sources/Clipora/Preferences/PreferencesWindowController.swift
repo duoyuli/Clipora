@@ -49,7 +49,7 @@ private final class ClickableRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard hovered, onClick != nil else { return }
-        Palette.textPrimary.withAlphaComponent(0.07).setFill()
+        Palette.settingsText.withAlphaComponent(0.07).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 
@@ -602,7 +602,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
             row.translatesAutoresizingMaskIntoConstraints = false
             let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: info.path))
             icon.translatesAutoresizingMaskIntoConstraints = false
-            let name = makeLabel(info.name, font: Fonts.system(13), color: added ? Palette.textTertiary : Palette.textPrimary)
+            let name = makeLabel(info.name, font: Fonts.system(13), color: added ? Palette.textTertiary : Palette.settingsText)
             let state = makeLabel(added ? L("已添加", "Added") : "", font: Fonts.system(11.5), color: Palette.textTertiary)
             state.setContentHuggingPriority(.required, for: .horizontal)
             [icon, name, state].forEach(row.addSubview)

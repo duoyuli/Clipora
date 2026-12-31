@@ -103,7 +103,7 @@ public enum ClipSearch {
         query.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isNewline }).map(String.init)
     }
 
-    /// Search haystack: title, preview/body, URL, source app, file names, Chinese type name, plain text, text in images and pinned board names.
+    /// Search haystack: title, preview/body, URL, source app, file names, Chinese type name, plain text and pinned board names.
     public static func haystack(for item: ClipItem, pinnedBoardNames: [String] = []) -> String {
         var parts: [String] = [
             item.displayTitle,
@@ -114,10 +114,6 @@ public enum ClipSearch {
             item.kind.displayName,
             item.fileNames.joined(separator: " ")
         ]
-        if !item.imageText.isEmpty {
-            // Recognized text has spaces and line breaks where nobody would type them, e.g. "2 分钟前".
-            parts += [item.imageText, item.imageText.filter { !$0.isWhitespace }]
-        }
         parts.append(contentsOf: pinnedBoardNames)
         return parts.joined(separator: " ").lowercased()
     }
@@ -127,7 +123,22 @@ public enum ClipSearch {
         let terms = tokens(of: query)
         guard !terms.isEmpty else { return true }
         let text = haystack(for: item, pinnedBoardNames: pinnedBoardNames)
-        return terms.allSatisfy { text.contains($0) }
+        let missing = terms.filter { !text.contains($0) }
+        guard !missing.isEmpty else { return true }
+        guard !item.imageText.isEmpty else { return false }
+        // Recognized text has spaces and line breaks where nobody would type them, e.g. "2 分钟前". Terms
+        // have none, so they are left out. Working on bytes keeps typing fluent with hundreds of images.
+        let imageText: [UInt8] = item.imageText.utf8.compactMap { byte in
+            switch byte {
+            case 9...13, 32: nil
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"): byte + 32
+            default: byte
+            }
+        }
+        return missing.allSatisfy { term in
+            let bytes = Array(term.utf8)
+            return memmem(imageText, imageText.count, bytes, bytes.count) != nil
+        }
     }
 
     public static func filter(_ items: [ClipItem], query: String, pinnedBoardNames: [String: [String]] = [:]) -> [ClipItem] {

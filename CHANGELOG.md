@@ -1,5 +1,23 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.12
+
+### 改进
+
+- 以前复制的图片能更快搜到。Clipora 启动约半分钟后就开始识别，积压的图片会一批接一批处理完；新图片仍是大约每 10 分钟处理一批。
+- 可搜索的图片很多时，打字搜索更流畅。
+- 偏好设置的颜色更柔和，开关和文字不再刺眼。
+
+<details><summary>English</summary>
+
+### Improved
+
+- Images you copied earlier become searchable much sooner. Clipora starts reading them about half a minute after launch and works through the backlog batch by batch. New images are still read about every 10 minutes.
+- Typing a search stays smooth with many searchable images.
+- Settings use softer colors, so the switches and text are easier on the eyes.
+
+</details>
+
 ## 2026.12.31.11
 
 ### 修复

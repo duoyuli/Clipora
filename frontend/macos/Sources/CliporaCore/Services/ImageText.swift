@@ -79,13 +79,17 @@ public enum ImageText {
 }
 
 /// Reads new images in batches, every ten minutes: something copied that recently is found without
-/// searching. Images from before this feature are caught up the same way. Without images nothing starts.
+/// searching. The first batch comes soon after launch, and while more images are waiting than fit in
+/// one, such as those from before this feature, the next follows shortly. Without images nothing starts.
 public final class ImageTextIndexer: @unchecked Sendable {
     /// Returns the text of each image in order. Fewer results mean it stopped at the next image;
     /// nil means that nothing could be read at all.
     typealias Reader = ([URL]) -> [String]?
 
     static let interval: TimeInterval = 600
+    static let firstDelay: TimeInterval = 30
+    /// Leaves the Mac alone for a while between the batches of a backlog.
+    static let backlogDelay: TimeInterval = 15
     /// Several seconds of work; what is left waits for the next round.
     static let batchSize = 50
 
@@ -108,12 +112,15 @@ public final class ImageTextIndexer: @unchecked Sendable {
         (self.store, self.onUpdate, self.reader) = (store, onUpdate, reader)
     }
 
-    /// The next batch is ten minutes away, plus a few seconds so it doesn't keep step with other timers.
     public func start() {
-        queue.asyncAfter(deadline: .now() + Self.interval + .random(in: 0...15)) { [weak self] in
+        schedule(after: Self.firstDelay)
+    }
+
+    /// A few seconds more or less, so it doesn't keep step with other timers.
+    private func schedule(after delay: TimeInterval) {
+        queue.asyncAfter(deadline: .now() + delay + .random(in: 0...15)) { [weak self] in
             guard let self, !self.isStopped else { return }
-            self.readBatch()
-            self.start()
+            self.schedule(after: self.readBatch() ? Self.backlogDelay : Self.interval)
         }
     }
 
@@ -127,13 +134,16 @@ public final class ImageTextIndexer: @unchecked Sendable {
 
     private var isStopped: Bool { lock.withLock { stopped } }
 
-    func readBatch() {
+    /// Whether more images are waiting.
+    @discardableResult
+    func readBatch() -> Bool {
         guard let images = try? store.imagesWithoutText(limit: Self.batchSize), !images.isEmpty,
-              let texts = reader(images.map(\.url)), !isStopped else { return }
+              let texts = reader(images.map(\.url)), !isStopped else { return false }
         for (image, text) in zip(images, texts) { try? store.setImageText(text, forItem: image.id) }
         // An image the reader could not get past is not tried again and again.
         if texts.count < images.count { try? store.setImageText("", forItem: images[texts.count].id) }
         DispatchQueue.main.async(execute: onUpdate)
+        return (try? store.imagesWithoutText(limit: 1).isEmpty) == false
     }
 
     private func run(_ helper: URL, _ images: [URL]) -> [String]? {

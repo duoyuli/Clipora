@@ -71,8 +71,8 @@ enum Palette {
     static let textTertiary = NSColor.dynamic(light: NSColor(hex: "#8C8C94"), dark: NSColor(hex: "#8A8A93"))
     static let cardBackground = NSColor.dynamic(light: NSColor.white, dark: NSColor(hex: "#242429"))
     static let cardFooterText = NSColor.dynamic(light: NSColor(hex: "#6C6C75"), dark: NSColor(hex: "#A0A0AA"))
-    static let panelBackground = NSColor.dynamic(light: NSColor(hex: "#F5F5F7"), dark: NSColor(hex: "#1E1E22"))
-    static let cardBoxBackground = NSColor.dynamic(light: NSColor.white, dark: NSColor(hex: "#2A2A30"))
+    static let panelBackground = NSColor.dynamic(light: NSColor(hex: "#F1F1F4"), dark: NSColor(hex: "#242428"))
+    static let cardBoxBackground = NSColor.dynamic(light: NSColor(hex: "#FBFBFC"), dark: NSColor(hex: "#2D2D32"))
     static let cardBoxBorder = NSColor.dynamic(light: NSColor.black.withAlphaComponent(0.07), dark: NSColor.white.withAlphaComponent(0.08))
     static let separator = NSColor.dynamic(light: NSColor.black.withAlphaComponent(0.08), dark: NSColor.white.withAlphaComponent(0.10))
     static let warnOrange = NSColor.dynamic(light: NSColor(hex: "#A54D00"), dark: NSColor(hex: "#FFB45E"))
@@ -85,8 +85,14 @@ enum Palette {
     static let disabledFill = NSColor.dynamic(light: NSColor(hex: "#EDEDF0"), dark: NSColor(hex: "#2C2C31"))
     static let disabledText = NSColor.dynamic(light: NSColor(hex: "#77777F"), dark: NSColor(hex: "#8A8A93"))
     /// A sunken track and the raised part in it: segmented pickers and key caps.
-    static let track = NSColor.dynamic(light: NSColor(hex: "#EFEFF2"), dark: NSColor(hex: "#1C1C20"))
-    static let trackPill = NSColor.dynamic(light: .white, dark: NSColor(hex: "#4A4A52"))
+    static let track = NSColor.dynamic(light: NSColor(hex: "#ECECEF"), dark: NSColor(hex: "#232327"))
+    static let trackPill = NSColor.dynamic(light: .white, dark: NSColor(hex: "#45454C"))
+    /// Settings are read, not glanced at: text a step softer than `textPrimary`, and switches in a
+    /// middle tone instead of solid black or white.
+    static let settingsText = NSColor.dynamic(light: NSColor(hex: "#35353C"), dark: NSColor(hex: "#D9D9DF"))
+    static let switchOn = NSColor.dynamic(light: NSColor(hex: "#6C9BD9"), dark: NSColor(hex: "#5583BF"))
+    static let switchOff = NSColor.dynamic(light: NSColor(hex: "#DCDCE1"), dark: NSColor(hex: "#45454C"))
+    static let switchKnob = NSColor.dynamic(light: .white, dark: NSColor(hex: "#E8E8EC"))
 
     // Status dots.
     static let good = NSColor(hex: "#34C759")

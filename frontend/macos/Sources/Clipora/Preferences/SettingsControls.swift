@@ -30,7 +30,7 @@ private final class SegmentButton: NSButton {
             Palette.trackPill.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
         }
-        let text = label(selected ? Palette.textPrimary : Palette.textSecondary)
+        let text = label(selected ? Palette.settingsText : Palette.textSecondary)
         let size = text.size()
         text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }
@@ -156,9 +156,9 @@ final class ToggleSwitch: NSButton {
         // Only a change while it is on screen slides; opening a page does not.
         CATransaction.setDisableActions(window?.isVisible != true || knob.frame.isEmpty || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         track.frame = bounds
-        track.backgroundColor = (on ? Palette.textPrimary : NSColor.dynamic(light: NSColor(hex: "#C9C9D0"), dark: NSColor(hex: "#55555E"))).cgColor
+        track.backgroundColor = (on ? Palette.switchOn : Palette.switchOff).cgColor
         knob.frame = NSRect(x: on ? 18 : 2, y: 2, width: 18, height: 18)
-        knob.backgroundColor = (on ? Palette.panelBackground : .white).cgColor
+        knob.backgroundColor = Palette.switchKnob.cgColor
         layer?.opacity = isEnabled ? 1 : 0.4
         CATransaction.commit()
     }
@@ -231,7 +231,7 @@ final class KeycapButton: NSButton {
             let cap = NSRect(x: x, y: 3, width: capWidth(key), height: bounds.height - 6)
             Palette.trackPill.setFill()
             NSBezierPath(roundedRect: cap, xRadius: 4, yRadius: 4).fill()
-            center(label(key, Palette.textPrimary), in: cap)
+            center(label(key, Palette.settingsText), in: cap)
             x = cap.maxX + 3
         }
     }
@@ -282,9 +282,9 @@ final class SettingsHeader: NSView {
     init(icon: NSImage? = nil, title: String, detail: String = "", controls: [NSView] = []) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        let name = makeLabel(font: Fonts.system(21, .semibold), color: Palette.textPrimary)
+        let name = makeLabel(font: Fonts.system(21, .semibold), color: Palette.settingsText)
         name.attributedStringValue = NSAttributedString(string: title, attributes: [
-            .font: Fonts.system(21, .semibold), .foregroundColor: Palette.textPrimary, .kern: -0.35
+            .font: Fonts.system(21, .semibold), .foregroundColor: Palette.settingsText, .kern: -0.35
         ])
         name.setContentHuggingPriority(.required, for: .horizontal)
         let note = makeLabel(detail, font: .monospacedDigitSystemFont(ofSize: 12.5, weight: .regular), color: Palette.textSecondary)
@@ -342,7 +342,7 @@ final class SettingsRow: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         self.note.isHidden = note.isEmpty
 
-        let titleLabel = makeLabel(title, font: Fonts.system(13, .medium), color: Palette.textPrimary)
+        let titleLabel = makeLabel(title, font: Fonts.system(13, .medium), color: Palette.settingsText)
         let labels = NSStackView(views: [titleLabel, self.note])
         labels.orientation = .vertical
         labels.alignment = .leading
@@ -433,7 +433,7 @@ final class SettingsCard: NSView {
 
 /// Storage at a glance: a large figure against the limit, a bar, and one line of detail.
 final class UsageSummary: NSView {
-    private let amount = makeLabel(font: .monospacedDigitSystemFont(ofSize: 28, weight: .semibold), color: Palette.textPrimary)
+    private let amount = makeLabel(font: .monospacedDigitSystemFont(ofSize: 28, weight: .semibold), color: Palette.settingsText)
     private let limit = makeLabel(font: .monospacedDigitSystemFont(ofSize: 13, weight: .regular), color: Palette.textSecondary)
     private let detail = StatusLine()
     private let bar = UsageBar()
@@ -470,7 +470,7 @@ final class UsageSummary: NSView {
 
     func configure(used: String, limit: String, fraction: Double, detail: String, over: Bool) {
         amount.attributedStringValue = NSAttributedString(string: used, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 28, weight: .semibold), .foregroundColor: Palette.textPrimary, .kern: -0.6
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 28, weight: .semibold), .foregroundColor: Palette.settingsText, .kern: -0.6
         ])
         self.limit.stringValue = "/ \(limit)"
         self.detail.set(detail, dot: over ? Palette.attention : Palette.good)
@@ -487,7 +487,7 @@ final class UsageBar: NSView {
         Palette.separator.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill()
         guard fraction > 0 else { return }
-        (fraction > 1 ? Palette.attention : Palette.textPrimary).setFill()
+        (fraction > 1 ? Palette.attention : Palette.settingsText).setFill()
         let width = max(6, bounds.width * min(1, fraction))
         NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: bounds.height), xRadius: 3, yRadius: 3).fill()
     }
