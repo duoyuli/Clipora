@@ -4,7 +4,7 @@
 //
 //  Space-bar quick look overlay: real image decode, scrollable text/rich-text typography,
 //  link title + full URL, real file icons + metadata (all files for multi-file clips).
-//  Supports ←/→ switching, Space/Esc close, Return / double click / quick-digit paste.
+//  Supports ←/→ switching, Space/Esc close, Return / double click paste, and zooming images.
 //
 
 import AppKit
@@ -21,7 +21,7 @@ private final class QuickLookFrameView: NSView {
     override var isFlipped: Bool { true }
     var titleText = "" { didSet { needsDisplay = true } }
     var footerLeft = "" { didSet { needsDisplay = true } }
-    var footerRight = L("← → 切换   ·   空格 关闭", "← → Browse   ·   Space Close") { didSet { needsDisplay = true } }
+    var footerRight = "" { didSet { needsDisplay = true } }
     var onClose: (() -> Void)?
     let closeButton = NSButton(frame: .zero)
     let contentContainer = NSView(frame: .zero)
@@ -192,6 +192,10 @@ final class QuickLookController {
         render(item: next)
     }
 
+    private var zoomView: ZoomingImageView? {
+        frameView.contentContainer.subviews.lazy.compactMap { ($0 as? QLImagePreviewView)?.zoomView }.first
+    }
+
     private func clearContent() {
         frameView.contentContainer.subviews.forEach { $0.removeFromSuperview() }
     }
@@ -217,7 +221,8 @@ final class QuickLookController {
         let time = ClipDisplay.relativeTimeText(for: item.createdAt)
         let source = item.sourceName.isEmpty ? L("未知来源", "Unknown source") : item.sourceName
         frameView.footerLeft = L("来自 \(source) · \(time)", "From \(source) · \(time)") + (items.contains(where: { $0.id == item.id }) ? " · \(idx + 1) / \(items.count)" : "")
-        frameView.needsDisplay = true
+        frameView.footerRight = (item.kind == .image ? L("捏合或滚轮 缩放   ·   ", "Pinch or Wheel Zoom   ·   ") : "")
+            + L("← → 切换   ·   空格 关闭", "← → Browse   ·   Space Close")
 
         frameView.contentContainer.frame = frameView.contentFrame
         clearContent()
@@ -276,6 +281,15 @@ final class QuickLookController {
         }
         if code == 124, flags.isEmpty {
             move(delta: 1)
+            return true
+        }
+        // ⌘+, ⌘− and ⌘0, also on the keypad. "+" may need ⇧.
+        if let zoomView, flags == [.meta] || flags == [.meta, .shift], [24, 69, 27, 78, 29, 82].contains(code) {
+            switch code {
+            case 24, 69: zoomView.zoom(by: 1.5, at: panel.mouseLocationOutsideOfEventStream)
+            case 27, 78: zoomView.zoom(by: 1 / 1.5, at: panel.mouseLocationOutsideOfEventStream)
+            default: zoomView.zoomToFit()
+            }
             return true
         }
         if code == 36 || code == 76, flags.isEmpty {

@@ -686,6 +686,42 @@ extension InterfaceTests {
         #expect(item.keyEquivalent.isEmpty && item.title.contains("未生效"))
     }
 
+    @Test func previewedImagesZoomTowardsThePointer() throws {
+        _ = NSApplication.shared
+        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.5 }
+        for pixels in [NSSize(width: 3456, height: 680), NSSize(width: 1290, height: 9000), NSSize(width: 40, height: 30)] {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500), styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let view = ZoomingImageView(image: NSImage(size: pixels), pixels: pixels)
+            view.frame = NSRect(x: 0, y: 0, width: 800, height: 500)
+            window.contentView?.addSubview(view)
+            let image = try #require(view.documentView)
+            // The whole image, centered.
+            var shown = image.convert(image.bounds, to: view)
+            #expect(!view.isZoomed && near(shown.midX, 400) && near(shown.midY, 250) && (near(shown.width, 800) || near(shown.height, 500)))
+
+            // What is under the pointer stays there, as long as the image fills the view in that direction.
+            let pointer = NSPoint(x: shown.midX + shown.width / 4, y: shown.midY + shown.height / 4)
+            let before = image.convert(pointer, from: nil)
+            for _ in 0..<4 { view.zoom(by: 1.4, at: pointer) }
+            let after = image.convert(pointer, from: nil)
+            shown = image.convert(image.bounds, to: view)
+            #expect(view.isZoomed)
+            if shown.width > 1600 { #expect(abs(before.x - after.x) < 2) }
+            if shown.height > 1000 { #expect(abs(before.y - after.y) < 2) }
+
+            // Never smaller than fitted, nor endlessly large.
+            for _ in 0..<40 { view.zoom(by: 1.5) }
+            #expect(view.magnification == view.maxMagnification)
+            for _ in 0..<40 { view.zoom(by: 1 / 1.5) }
+            #expect(!view.isZoomed)
+            view.zoom(by: 2)
+            view.zoomToFit()
+            shown = image.convert(image.bounds, to: view)
+            #expect(!view.isZoomed && near(shown.midX, 400) && near(shown.midY, 250))
+        }
+    }
+
     @Test func overlaysStayInEverySpace() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let app = CliporaAppController(options: LaunchOptions(dataDir: dir))

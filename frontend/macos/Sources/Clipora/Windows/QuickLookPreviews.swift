@@ -117,31 +117,135 @@ final class QLLinkPreviewView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-final class QLImagePreviewView: NSView {
+/// Keeps an image that is smaller than the view in its middle.
+private final class CenteringClipView: NSClipView {
+    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposed)
+        guard let size = documentView?.frame.size else { return rect }
+        if rect.width > size.width { rect.origin.x = (size.width - rect.width) / 2 }
+        if rect.height > size.height { rect.origin.y = (size.height - rect.height) / 2 }
+        return rect
+    }
+}
+
+/// An image that zooms towards the pointer. Starts fitted into the view, which is also the smallest size.
+/// Pinching and two-finger scrolling are the scroll view's own.
+final class ZoomingImageView: NSScrollView {
     private let imageView = NSImageView()
+    private let pixels: NSSize
+    var onZoom: (() -> Void)?
+
+    init(image: NSImage, pixels: NSSize) {
+        self.pixels = pixels
+        super.init(frame: .zero)
+        contentView = CenteringClipView()
+        drawsBackground = false
+        contentView.drawsBackground = false
+        hasVerticalScroller = true
+        hasHorizontalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        allowsMagnification = true
+        imageView.image = image
+        imageView.imageScaling = .scaleAxesIndependently
+        documentView = imageView
+        addGestureRecognizer(NSPanGestureRecognizer(target: self, action: #selector(dragged(_:))))
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(zoomed), name: NSView.boundsDidChangeNotification, object: contentView)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// 1 shows every pixel of the image as one pixel of the screen.
+    private(set) var fit: CGFloat = 1
+    var isZoomed: Bool { magnification > fit * 1.001 }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateFit()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateFit()
+    }
+
+    private func updateFit() {
+        guard frame.width > 0, frame.height > 0, pixels.width > 0, pixels.height > 0 else { return }
+        let keep = isZoomed && imageView.frame.width > 0
+        let scale = window?.backingScaleFactor ?? 2
+        imageView.frame = NSRect(x: 0, y: 0, width: pixels.width / scale, height: pixels.height / scale)
+        fit = min(frame.width / imageView.frame.width, frame.height / imageView.frame.height)
+        // The limits first: they clamp the magnification.
+        minMagnification = min(fit, minMagnification)
+        maxMagnification = max(4, fit * 4)
+        minMagnification = fit
+        if !keep { magnification = fit }
+        zoomed()
+    }
+
+    @objc private func zoomed() {
+        documentCursor = isZoomed ? .openHand : nil
+        onZoom?()
+    }
+
+    /// `point` is in window coordinates and stays where it is; without one, or outside, it is the middle.
+    func zoom(by factor: CGFloat, at point: NSPoint? = nil) {
+        var center = NSPoint(x: contentView.bounds.midX, y: contentView.bounds.midY)
+        if let point, bounds.contains(convert(point, from: nil)) { center = contentView.convert(point, from: nil) }
+        setMagnification(clamp(magnification * factor, minMagnification, maxMagnification), centeredAt: center)
+        zoomed()
+    }
+
+    func zoomToFit() {
+        magnification = fit
+        zoomed()
+    }
+
+    /// A mouse wheel zooms; a trackpad pinches for that and scrolls with two fingers, or zooms with ⌘.
+    override func scrollWheel(with event: NSEvent) {
+        let command = event.modifierFlags.contains(.command)
+        guard !event.hasPreciseScrollingDeltas || command else { return super.scrollWheel(with: event) }
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.01 : clamp(event.scrollingDeltaY, -3, 3) * 0.12
+        if delta != 0 { zoom(by: exp(delta), at: event.locationInWindow) }
+    }
+
+    @objc private func dragged(_ gesture: NSPanGestureRecognizer) {
+        let moved = gesture.translation(in: contentView)
+        gesture.setTranslation(.zero, in: contentView)
+        var bounds = contentView.bounds
+        bounds.origin.x -= moved.x
+        bounds.origin.y -= moved.y
+        contentView.setBoundsOrigin(contentView.constrainBoundsRect(bounds).origin)
+        reflectScrolledClipView(contentView)
+    }
+}
+
+final class QLImagePreviewView: NSView {
+    private(set) var zoomView: ZoomingImageView?
     private let titleLabel: NSTextField
-    private let dimsLabel = makeLabel("", font: Fonts.system(12), color: Palette.textSecondary, lines: 1, alignment: .right)
+    private let dimsLabel = makeLabel("", font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), color: Palette.textSecondary, lines: 1, alignment: .right)
     private let fallbackLabel = makeLabel(L("图片数据不可用，无法预览", "Image preview unavailable"), font: Fonts.system(13), color: Palette.textSecondary, lines: 1, alignment: .center)
 
     init(item: ClipItem, store: SQLiteStore) {
         titleLabel = makeLabel(item.displayTitle, font: Fonts.system(13, .semibold), color: Palette.textPrimary, lines: 1)
         super.init(frame: .zero)
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.imageAlignment = .alignCenter
-        imageView.wantsLayer = true
-        addSubview(imageView)
+        if let image = MediaCache.shared.image(for: item, store: store, maxPixel: nil) {
+            let pixels = item.imageSize.map { NSSize(width: $0.width, height: $0.height) } ?? image.size
+            let view = ZoomingImageView(image: image, pixels: pixels)
+            view.onZoom = { [weak self, weak view] in
+                guard let self, let view else { return }
+                let percent = "\(Int((view.magnification * 100).rounded()))%"
+                self.dimsLabel.stringValue = [item.imageSize?.displayText, percent].compactMap { $0 }.joined(separator: " · ")
+            }
+            zoomView = view
+            addSubview(view)
+        }
         addSubview(titleLabel)
         addSubview(dimsLabel)
         addSubview(fallbackLabel)
-        if let size = item.imageSize {
-            dimsLabel.stringValue = size.displayText
-        }
-        if let image = MediaCache.shared.image(for: item, store: store, maxPixel: nil) {
-            imageView.image = image
-            fallbackLabel.isHidden = true
-        } else {
-            fallbackLabel.isHidden = false
-        }
+        fallbackLabel.isHidden = zoomView != nil
+        dimsLabel.stringValue = item.imageSize?.displayText ?? ""
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -150,8 +254,9 @@ final class QLImagePreviewView: NSView {
         super.layout()
         let footerH: CGFloat = 30
         let pad: CGFloat = 18
+        // Unflipped: the caption is at the top, the image below it.
         let captionY = bounds.height - footerH
-        imageView.frame = NSRect(x: pad, y: pad, width: bounds.width - pad * 2, height: bounds.height - footerH - pad * 2)
+        zoomView?.frame = NSRect(x: pad, y: pad, width: bounds.width - pad * 2, height: bounds.height - footerH - pad * 2)
         titleLabel.frame = NSRect(x: pad + 2, y: captionY + 7, width: bounds.width * 0.6, height: 17)
         dimsLabel.frame = NSRect(x: bounds.width / 2, y: captionY + 7, width: bounds.width / 2 - pad - 2, height: 17)
         fallbackLabel.frame = NSRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)

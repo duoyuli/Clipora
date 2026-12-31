@@ -1,5 +1,19 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.15
+
+### 新功能
+
+- 快速查看图片时可以放大看局部，放大的是指针所在的位置。触控板用双指捏合缩放、双指滑动移动；鼠标用滚轮缩放、按住拖动。键盘按 ⌘+ 和 ⌘− 缩放，按 ⌘0 恢复完整显示。右上角会显示当前比例。
+
+<details><summary>English</summary>
+
+### New
+
+- You can zoom in on part of an image in Quick Look, towards the pointer. On a trackpad, pinch to zoom and scroll with two fingers to move. With a mouse, zoom with the wheel and drag to move. On the keyboard, use ⌘+ and ⌘−, and ⌘0 to see the whole image again. The current scale is shown at the top right.
+
+</details>
+
 ## 2026.12.31.14
 
 ### 改进

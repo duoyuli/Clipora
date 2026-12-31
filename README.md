@@ -31,7 +31,7 @@ Clipora remembers the text, links, images and files you copy. Press **⌘P** (cu
 ### Design
 
 - **Collect project material:** keep color codes, links, icons and copy on one pinboard per project, and drag to reorder.
-- **Find a screenshot:** filter by **Image** and press Space for a larger view before you paste.
+- **Find a screenshot:** filter by **Image** and press Space for a larger view, and zoom in on details before you paste.
 
 ### Writing and messages
 
