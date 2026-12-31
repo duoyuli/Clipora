@@ -140,7 +140,7 @@ struct SystemPasteboardWriterTests {
         #expect(events.first?.changeCount == extCount)
     }
 
-    @Test("link item writes title + URL text in both modes with own marker")
+    @Test("link item writes only its address in both modes with own marker")
     func linkWrite() {
         let graph = makeGraph("writer-link")
         let pb = graph.named.pasteboard
@@ -162,11 +162,11 @@ struct SystemPasteboardWriterTests {
         let result = graph.writer.write(item: item, payloadData: nil, mode: .original)
         #expect(result.didWrite)
         #expect(result.kind == .link)
-        #expect(pb.string(forType: .string) == "示例\nhttps://example.com/path")
+        #expect(pb.string(forType: .string) == "https://example.com/path")
         #expect(pb.string(forType: PasteboardMarkers.ownWrite) == "1")
         graph.monitor.pollNow()
         #expect(events.count == 1)
         #expect(events.first?.isOwnWrite == true)
-        #expect(events.first?.snapshot.string(for: .string) == "示例\nhttps://example.com/path")
+        #expect(events.first?.snapshot.string(for: .string) == "https://example.com/path")
     }
 }

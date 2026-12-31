@@ -111,8 +111,6 @@ public struct CapturedClip: Equatable, Sendable {
     /// UTI string for `payloadData`, e.g. "public.png" or "public.rtf".
     public var payloadType: String?
     public var truncated: Bool
-    /// For a link to an image: where to download it from. Not stored.
-    public var imageURL: URL?
 
     public var filePaths: [String] { files.map(\.path) }
     public var fileNames: [String] { files.map(\.name) }
@@ -251,14 +249,6 @@ public enum LinkParser {
         return trimmed
     }
 
-    private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "bmp", "tif", "tiff"]
-
-    /// The address when its path ends like an image file. Other links are never opened.
-    static func imageURL(from urlString: String) -> URL? {
-        guard let url = URL(string: urlString), imageExtensions.contains(url.pathExtension.lowercased()) else { return nil }
-        return url
-    }
-
     /// Infer a card title from the URL: meaningful last path segment, else the host (without "www.").
     public static func inferTitle(from urlString: String) -> String {
         guard let url = URL(string: urlString), let host = url.host, !host.isEmpty else {
@@ -351,10 +341,8 @@ public enum ClipParser {
             let words = { (text: String) in text.split(whereSeparator: \.isWhitespace) }
             let plain = words(plainText(in: snapshot) ?? "")
             if plain.isEmpty || plain == words(image.alt) {
-                var clip = makeLinkClip(urlString: image.link.flatMap(LinkParser.singleURL) ?? address,
-                                        sourceName: sourceName, sourceBundleID: source.bundleID, now: now)
-                clip.imageURL = URL(string: address)
-                return .captured(clip, logs: logs)
+                return .captured(makeLinkClip(urlString: image.link.flatMap(LinkParser.singleURL) ?? address,
+                                              sourceName: sourceName, sourceBundleID: source.bundleID, now: now), logs: logs)
             }
         }
 
@@ -610,19 +598,6 @@ public enum ClipParser {
         return imageTypePriority.first { $0.uti == type.identifier }?.type
     }
 
-    /// Image card for a downloaded image, placed just above its link. Formats few apps can paste become PNG.
-    public static func downloadedImage(_ data: Data, for link: CapturedClip) -> CapturedClip? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let type = CGImageSourceGetType(source) as String? else { return nil }
-        var image = (data: data, uti: type)
-        if !["public.png", "public.jpeg", "com.compuserve.gif"].contains(type) {
-            guard let png = pngData(from: data), png.count <= CaptureLimits.default.maxAttachmentBytes else { return nil }
-            image = (png, "public.png")
-        }
-        guard let size = imagePixelSize(image.data) else { return nil }
-        return makeImageClip(data: image.data, uti: image.uti, size: size, sourceName: link.sourceName,
-                             sourceBundleID: link.sourceBundleID, now: link.createdAt.addingTimeInterval(0.001))
-    }
-
     /// Lossless copy with the same resolution, or nil when PNG cannot hold it (several pages).
     private static func pngData(from data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) == 1 else { return nil }
@@ -758,7 +733,7 @@ public enum ClipParser {
         let title = LinkParser.inferTitle(from: urlString)
         let plain = "\(title)\n\(urlString)"
         let display = LinkParser.displayURL(urlString)
-        var clip = CapturedClip(
+        return CapturedClip(
             kind: .link,
             title: title,
             plainText: plain,
@@ -776,8 +751,6 @@ public enum ClipParser {
             payloadType: nil,
             truncated: false
         )
-        clip.imageURL = LinkParser.imageURL(from: urlString)
-        return clip
     }
 
     // MARK: Text

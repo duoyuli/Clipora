@@ -49,7 +49,8 @@ public enum PasteboardWriter {
             return writeTextLike(item.plainText, item: item, mode: mode, to: pasteboard, notice: L("内容为空，无法复制", "Nothing to copy"))
 
         case .link:
-            let content = item.plainText.isEmpty ? (item.url ?? "") : item.plainText
+            // The title is only a guess for the card; paste the address alone.
+            let content = item.url ?? item.plainText
             return writeTextLike(content, item: item, mode: mode, to: pasteboard, notice: L("链接内容为空，无法复制", "Empty link"))
 
         case .richText:

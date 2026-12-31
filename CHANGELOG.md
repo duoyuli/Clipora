@@ -1,5 +1,23 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.8
+
+### 改进
+
+- 在网页上选中一张图片按 ⌘C，现在只保存图片的链接，不再下载图片。复制图片网址也一样。Clipora 重新变回只为更新联网。
+- 粘贴链接时只粘贴网址，不再在前面多带一行标题。
+- 在靠近屏幕底部的位置点右键，菜单会向上展开，完整显示所有选项。
+
+<details><summary>English</summary>
+
+### Improved
+
+- Selecting one image on a web page and pressing ⌘C now saves only the image's link. Clipora no longer downloads the image, and the same goes for copied image addresses. Clipora is back to going online only for updates.
+- Pasting a link now gives only its address, without a title line above it.
+- Right-clicking near the bottom of the screen now opens the menu upwards, so every option is visible.
+
+</details>
+
 ## 2026.12.31.7
 
 ### 新功能

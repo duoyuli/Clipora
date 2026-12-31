@@ -55,7 +55,7 @@ struct PasteboardWriterTests {
         #expect(ClipboardSnapshot.read(from: pb.pasteboard).string(for: .string) == item.plainText)
     }
 
-    @Test("link writes title + URL plain text representation")
+    @Test("link writes only its address")
     func writeLink() throws {
         let pb = NamedPasteboard("link")
         let clip = try #require(TestSupport.parse(TestSupport.textSnapshot("https://kyoto-autumn.jp/route/2026")))
@@ -63,12 +63,12 @@ struct PasteboardWriterTests {
         let result = PasteboardWriter.write(item: item, payloadData: nil, mode: .original, to: pb.pasteboard)
         #expect(result.didWrite)
         let snapshot = ClipboardSnapshot.read(from: pb.pasteboard)
-        #expect(snapshot.string(for: .string) == "kyoto-autumn.jp\nhttps://kyoto-autumn.jp/route/2026")
+        #expect(snapshot.string(for: .string) == "https://kyoto-autumn.jp/route/2026")
         #expect(snapshot.hasType(PasteboardMarkers.ownWrite))
 
         let plain = PasteboardWriter.write(item: item, payloadData: nil, mode: .plainText, to: pb.pasteboard)
         #expect(plain.didWrite)
-        #expect(ClipboardSnapshot.read(from: pb.pasteboard).string(for: .string) == item.plainText)
+        #expect(ClipboardSnapshot.read(from: pb.pasteboard).string(for: .string) == "https://kyoto-autumn.jp/route/2026")
     }
 
     @Test("rich text: original writes public.rtf + plain fallback; plain mode writes text only (AC-24)")

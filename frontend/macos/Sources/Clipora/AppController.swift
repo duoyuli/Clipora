@@ -30,8 +30,6 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
     /// Real macOS system services from LiveSystemServicesFactory, created at one place
     /// (ServicesBootstrap). No stubs or overrides are ever installed in the shipping app.
     lazy var services: SystemServices = ServicesBootstrap.makeServices()
-    /// Tests replace this so they never go online.
-    var fetchImage: @Sendable (URL) async -> Data? = ImageDownloader.fetch
 
     private var _preferences: Preferences
 
@@ -610,39 +608,12 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
                 if preferencesController.isVisible { preferencesController.refreshAll() }
                 // Over-limit Toasts are throttled per stable over-limit state; normal cleanup is silent.
                 handleRetentionResult(cleanup)
-                addImage(for: clip, linkID: result.item.id)
             } catch {
                 NSLog("Clipora capture save failed: %@", "\(error)")
             }
         } else if let rejection = outcome.rejection {
             // Never log clipboard content — only the reason summary.
             NSLog("Clipora capture skipped: %@", rejection.summary)
-        }
-    }
-
-    /// A copied link to an image gets a second card with the image once it is downloaded.
-    @discardableResult
-    func addImage(for link: CapturedClip, linkID: String) -> Task<Void, Never>? {
-        guard let url = link.imageURL else { return nil }
-        return Task { [weak self, fetchImage] in
-            guard let data = await fetchImage(url), let image = ClipParser.downloadedImage(data, for: link) else {
-                NSLog("Clipora image download: nothing saved")
-                return
-            }
-            await MainActor.run { [weak self] in
-                // The link may have been deleted, or the history cleared, in the meantime.
-                guard let self, (try? self.store.item(id: linkID)) != nil else { return }
-                do {
-                    let result = try self.store.save(image, now: image.createdAt)
-                    if self.shelfController.isShown {
-                        self.shelfController.shelfView.reloadData(preferredSelection: self.shelfController.shelfView.selectedID, persist: false, resetScroll: false)
-                    }
-                    if self.preferencesController.isVisible { self.preferencesController.refreshAll() }
-                    self.handleRetentionResult(result.cleanup)
-                } catch {
-                    NSLog("Clipora image save failed: %@", "\(error)")
-                }
-            }
         }
     }
 
@@ -1192,7 +1163,9 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         menu.delegate = tracker
         isMenuTracking = true
         menu.minimumWidth = 216
-        menu.popUp(positioning: nil, at: screenPoint, in: nil)
+        let screen = NSScreen.screens.first { NSMouseInRect(screenPoint, $0.frame, false) } ?? shelfController.panel.screen
+        let origin = screen.map { Self.menuOrigin(at: screenPoint, height: menu.size.height, bottom: $0.frame.minY, top: $0.visibleFrame.maxY) } ?? screenPoint
+        menu.popUp(positioning: nil, at: origin, in: nil)
         // If popUp returned without menuDidClose (rare), clear the flag defensively.
         if isMenuTracking {
             isMenuTracking = false
@@ -1201,6 +1174,14 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
                 shelfController.shelfView.focusSearch()
             }
         }
+    }
+
+    /// Top-left corner for a menu opened at `point`: below it, or above it when the menu would not fit.
+    /// Left alone, macOS cuts the menu short and makes it scroll. Menus may cover the Dock.
+    static func menuOrigin(at point: NSPoint, height: CGFloat, bottom: CGFloat, top: CGFloat) -> NSPoint {
+        let lowest = bottom + 5 // macOS keeps menus slightly off the edge.
+        guard point.y - height < lowest else { return point }
+        return NSPoint(x: point.x, y: min(max(point.y, lowest) + height, top))
     }
 
     func makeCardMenu(for item: ClipItem) -> NSMenu {
