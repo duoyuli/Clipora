@@ -77,6 +77,21 @@ enum Palette {
     static let separator = NSColor.dynamic(light: NSColor.black.withAlphaComponent(0.08), dark: NSColor.white.withAlphaComponent(0.10))
     static let warnOrange = NSColor.dynamic(light: NSColor(hex: "#A54D00"), dark: NSColor(hex: "#FFB45E"))
     static let dangerRed = NSColor(hex: "#E5484D")
+
+    /// The one button that matters most right now. Darker than `accent`, so white text stays readable.
+    static let action = NSColor(hex: "#0071E3")
+    static let destructiveText = NSColor.dynamic(light: NSColor(hex: "#B4232A"), dark: NSColor(hex: "#FF8A8D"))
+    static let buttonFill = NSColor.dynamic(light: NSColor(hex: "#E6E6EA"), dark: NSColor(hex: "#3A3A42"))
+    static let disabledFill = NSColor.dynamic(light: NSColor(hex: "#EDEDF0"), dark: NSColor(hex: "#2C2C31"))
+    static let disabledText = NSColor.dynamic(light: NSColor(hex: "#77777F"), dark: NSColor(hex: "#8A8A93"))
+    /// A sunken track and the raised part in it: segmented pickers and key caps.
+    static let track = NSColor.dynamic(light: NSColor(hex: "#EFEFF2"), dark: NSColor(hex: "#1C1C20"))
+    static let trackPill = NSColor.dynamic(light: .white, dark: NSColor(hex: "#4A4A52"))
+
+    // Status dots.
+    static let good = NSColor(hex: "#34C759")
+    static let attention = NSColor(hex: "#FF9F2E")
+    static let inactive = NSColor(hex: "#8A8A93")
 }
 
 func clamp<T: Comparable>(_ value: T, _ lower: T, _ upper: T) -> T {

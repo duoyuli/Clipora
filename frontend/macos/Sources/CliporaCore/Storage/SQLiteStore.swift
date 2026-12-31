@@ -13,6 +13,7 @@
 //    board_items(board_id FK, item_id FK, position, PK(board_id,item_id))
 //    pins(item_id FK, board_id FK, pinned_at, PK(item_id,board_id))
 //    prefs(key PK, value)                                           -- "preferences" -> Preferences JSON
+//    image_text(item_id PK FK, text)                                -- see SQLiteStore+ImageText
 //
 //  Rules:
 //  - WAL journal + foreign keys; every mutation runs in a transaction.
@@ -209,6 +210,7 @@ public final class SQLiteStore {
                 try execUnlocked(Self.schemaSQL)
                 try execUnlocked("INSERT INTO schema_version(version) VALUES(\(Self.currentSchemaVersion));")
             }
+            try execUnlocked(Self.imageTextSQL)
             try ensureSystemBoardUnlocked()
             return
         }
@@ -222,6 +224,7 @@ public final class SQLiteStore {
         if version < 1 {
             throw StoreError.corruptDatabase(L("schema_version 无效（\(version)）", "Invalid schema version (\(version))"))
         }
+        try execUnlocked(Self.imageTextSQL)
         try ensureSystemBoardUnlocked()
     }
 
@@ -298,7 +301,7 @@ public final class SQLiteStore {
 
     // MARK: Row mapping
 
-    func itemFromRow(_ stmt: SQLiteStatement, pinsMap: [String: [String]]) -> ClipItem {
+    func itemFromRow(_ stmt: SQLiteStatement, pinsMap: [String: [String]], imageTexts: [String: String] = [:]) -> ClipItem {
         let id = stmt.columnText(0)
         let kind = ClipKind(rawValue: stmt.columnText(1)) ?? .text
         let files: [CapturedFile]
@@ -327,6 +330,7 @@ public final class SQLiteStore {
             url: stmt.columnOptionalText(10),
             files: files,
             imageSize: imageSize,
+            imageText: imageTexts[id] ?? "",
             characterCount: stmt.columnInt(14),
             attachmentFile: stmt.columnOptionalText(15),
             attachmentType: stmt.columnOptionalText(16),

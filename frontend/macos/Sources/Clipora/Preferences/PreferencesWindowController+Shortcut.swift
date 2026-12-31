@@ -10,7 +10,7 @@ extension PreferencesWindowController {
     @objc func recorderTapped(_ sender: NSButton) {
         guard !isRecording else { return cancelRecording() }
         isRecording = true
-        recorderButton?.title = Self.recordingPrompt
+        recorderButton?.show(prompt: Self.recordingPrompt)
         setRecorderNote(L("按下新的组合键，Esc 取消", "Press a new shortcut, or Esc to cancel"))
     }
 
@@ -18,11 +18,11 @@ extension PreferencesWindowController {
     func showHeldModifiers(_ event: NSEvent) {
         guard isRecording else { return }
         let symbols = KeyCombo(event: event).modifierSymbols
-        recorderButton?.title = symbols.isEmpty ? Self.recordingPrompt : symbols + "…"
+        recorderButton?.show(prompt: symbols.isEmpty ? Self.recordingPrompt : symbols + "…")
     }
 
     private func setRecorderNote(_ text: String, error: Bool = false) {
-        recorderRow?.setNote(text, color: error ? Palette.dangerRed : Palette.textSecondary)
+        recorderRow?.setNote(text, color: error ? Palette.destructiveText : Palette.textSecondary)
         finalizePageLayout()
     }
 
@@ -43,7 +43,7 @@ extension PreferencesWindowController {
         let combo = KeyCombo(event: event)
         if let error = app.preferences.validateActivation(combo) {
             // Keep recording so the user can try another combination; the saved key is unchanged.
-            recorderButton?.title = Self.recordingPrompt
+            recorderButton?.show(prompt: Self.recordingPrompt)
             setRecorderNote(error.message, error: true)
             return
         }

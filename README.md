@@ -39,7 +39,7 @@ Clipora remembers the text, links, images and files you copy. Press **⌘P** (cu
 - **Send the same things again:** keep addresses, billing details and standard replies pinned together.
 - **Drop web formatting:** right-click and choose **Paste as Plain Text**, or make it the default in **Settings → General**.
 
-To pin a card, right-click it and choose **Pin to**. Text inside images isn’t searchable. Files copied from Finder aren’t duplicated, so you can’t paste one after the original is moved or deleted.
+To pin a card, right-click it and choose **Pin to**. Search also finds Chinese and English text inside images. It is read on this Mac, about 10 minutes after you copy the image. Files copied from Finder aren’t duplicated, so you can’t paste one after the original is moved or deleted.
 
 ## Privacy
 
@@ -51,7 +51,7 @@ To pin a card, right-click it and choose **Pin to**. Text inside images isn’t 
 
 **Passwords are skipped by default.** Clipora ignores copies from common password managers, including 1Password, Bitwarden, Apple Passwords and Keychain Access, and anything another app marks as confidential. Detection can miss some passwords, so exclude any other apps you don’t want recorded in **Settings → Privacy**.
 
-**You can delete history at any time.** By default, Clipora keeps 90 days of history and uses up to 5 GB, removing the oldest items first. You can change both limits, delete single items, or clear everything in **Settings → History**. Clearing keeps pinned items, so unpin anything you want removed too.
+**You can delete history at any time.** By default, Clipora keeps 90 days of history and uses up to 5 GB, removing the oldest items first. You can change both limits, delete single items, ⌘-click or ⇧-click to delete several at once, or clear everything in **Settings → History**. Clearing keeps pinned items, so unpin anything you want removed too.
 
 > [!NOTE]
 > Clipora doesn’t encrypt your history separately, so people or programs with access to your Mac account may be able to read it. We recommend turning on FileVault. If you back up your whole Mac with Time Machine or a similar tool, the backup may include your history.

@@ -103,7 +103,7 @@ public enum ClipSearch {
         query.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isNewline }).map(String.init)
     }
 
-    /// Search haystack: title, preview/body, URL, source app, file names, Chinese type name, plain text and pinned board names.
+    /// Search haystack: title, preview/body, URL, source app, file names, Chinese type name, plain text, text in images and pinned board names.
     public static func haystack(for item: ClipItem, pinnedBoardNames: [String] = []) -> String {
         var parts: [String] = [
             item.displayTitle,
@@ -114,6 +114,10 @@ public enum ClipSearch {
             item.kind.displayName,
             item.fileNames.joined(separator: " ")
         ]
+        if !item.imageText.isEmpty {
+            // Recognized text has spaces and line breaks where nobody would type them, e.g. "2 分钟前".
+            parts += [item.imageText, item.imageText.filter { !$0.isWhitespace }]
+        }
         parts.append(contentsOf: pinnedBoardNames)
         return parts.joined(separator: " ").lowercased()
     }

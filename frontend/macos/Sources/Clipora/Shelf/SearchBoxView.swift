@@ -1,7 +1,12 @@
 import AppKit
 import CliporaCore
 
+/// A small glass capsule that widens for typing. The text field keeps the keyboard focus either way,
+/// so the first key typed is already part of the search.
 final class SearchBoxView: NSView, NSTextFieldDelegate {
+    static let height: CGFloat = 30
+    private static let maxWidth: CGFloat = 260
+
     let textField = NSTextField(frame: .zero)
     private let iconView = NSImageView()
     private let clearButton = NSButton(frame: .zero)
@@ -9,21 +14,25 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     var onQueryChange: ((String) -> Void)?
     var onClear: (() -> Void)?
     var onFilter: (() -> Void)?
+    /// `preferredWidth` changed.
+    var onResize: (() -> Void)?
+    /// Opened by a click, ⌘F or typing; stays open until `collapse()`.
+    private var isOpen = false
+    var isExpanded: Bool { isOpen || !textField.stringValue.isEmpty }
+    private var isHovering = false { didSet { needsDisplay = true } }
     /// The kind the shelf is filtered by, named on the filter button.
-    var kind: ClipKind? { didSet { if kind != oldValue { updateAppearance() } } }
+    var kind: ClipKind? { didSet { if kind != oldValue { stateChanged() } } }
 
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 9
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.black.withAlphaComponent(0.13).cgColor
-        layer?.backgroundColor = NSColor.dynamic(light: NSColor.white.withAlphaComponent(0.62), dark: NSColor(calibratedWhite: 0.2, alpha: 0.55)).cgColor
+        layerContentsRedrawPolicy = .duringViewResize
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
 
-        iconView.image = symbolImage("magnifyingglass", pointSize: 13, weight: .medium)
-        iconView.contentTintColor = Palette.textSecondary
+        iconView.image = symbolImage("magnifyingglass", pointSize: 13, weight: .semibold)
+        iconView.contentTintColor = Palette.textPrimary
         iconView.imageScaling = .scaleProportionallyDown
         addSubview(iconView)
 
@@ -34,11 +43,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         textField.focusRingType = .none
         textField.font = Fonts.system(13)
         textField.textColor = Palette.textPrimary
-        textField.placeholderString = L("搜索剪贴内容", "Search clipboard")
-        textField.placeholderAttributedString = NSAttributedString(string: L("搜索剪贴内容", "Search clipboard"), attributes: [
-            .font: Fonts.system(13),
-            .foregroundColor: NSColor.dynamic(light: NSColor(hex: "#7B7B84"), dark: NSColor(hex: "#9A9AA3"))
-        ])
+        textField.setAccessibilityLabel(Self.openPrompt)
         textField.lineBreakMode = .byTruncatingTail
         textField.cell?.usesSingleLineMode = true
         textField.cell?.isScrollable = true
@@ -49,10 +54,10 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
 
         clearButton.isBordered = false
         clearButton.wantsLayer = true
-        clearButton.layer?.cornerRadius = 9
+        clearButton.layer?.cornerRadius = 8
         clearButton.layer?.backgroundColor = NSColor(calibratedWhite: 0.48, alpha: 0.85).cgColor
         clearButton.attributedTitle = NSAttributedString(string: "×", attributes: [
-            .font: Fonts.system(13, .semibold),
+            .font: Fonts.system(12, .semibold),
             .foregroundColor: NSColor.white
         ])
         clearButton.target = self
@@ -63,7 +68,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
 
         filterButton.isBordered = false
         filterButton.wantsLayer = true
-        filterButton.layer?.cornerRadius = 6
+        filterButton.layer?.cornerRadius = 11
         filterButton.imagePosition = .imageLeading
         filterButton.imageHugsTitle = true
         filterButton.target = self
@@ -72,36 +77,102 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         filterButton.toolTip = L("按类型筛选", "Filter by type")
         filterButton.setAccessibilityLabel(L("按类型筛选", "Filter by type"))
         addSubview(filterButton)
+        for view in [iconView, textField, clearButton, filterButton] { view.autoresizingMask = [] }
         updateAppearance()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    // MARK: Size
+
+    private static var closedPrompt: String { L("搜索", "Search") }
+    private static var openPrompt: String { L("搜索剪贴内容", "Search clipboard") }
+    private static let textStart: CGFloat = 30
+
+    private var filterWidth: CGFloat { kind == nil ? 26 : ceil(filterButton.intrinsicContentSize.width) + 16 }
+
+    /// Open, it takes up to 260 pt of the room there is. Closed, it is as wide as its content.
+    func preferredWidth(in room: CGFloat) -> CGFloat {
+        if isExpanded { return min(Self.maxWidth, room) }
+        let prompt = ceil((Self.closedPrompt as NSString).size(withAttributes: [.font: Fonts.system(13)]).width)
+        return min(room, Self.textStart + prompt + (kind == nil ? 16 : 14 + filterWidth))
+    }
+
+    func expand() {
+        guard !isOpen else { return }
+        isOpen = true
+        stateChanged()
+    }
+
+    /// Back to the capsule, unless there is still something to search for.
+    func collapse() {
+        guard isOpen else { return }
+        isOpen = false
+        stateChanged()
+    }
+
+    private func stateChanged() {
+        updateAppearance()
+        onResize?()
+    }
+
     override func layout() {
         super.layout()
-        iconView.frame = NSRect(x: 9, y: (bounds.height - 15) / 2, width: 15, height: 15)
-        let filterWidth = kind == nil ? 26 : ceil(filterButton.intrinsicContentSize.width) + 12
-        filterButton.frame = NSRect(x: bounds.width - 5 - filterWidth, y: (bounds.height - 22) / 2, width: filterWidth, height: 22)
-        clearButton.frame = NSRect(x: filterButton.frame.minX - 4 - 18, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        iconView.frame = NSRect(x: 10, y: (bounds.height - 15) / 2, width: 15, height: 15)
+        filterButton.frame = NSRect(x: bounds.width - 4 - filterWidth, y: (bounds.height - 22) / 2, width: filterWidth, height: 22)
+        let filterStart = filterButton.isHidden ? bounds.width - 8 : filterButton.frame.minX - 5
+        clearButton.frame = NSRect(x: filterStart - 16, y: (bounds.height - 16) / 2, width: 16, height: 16)
         let textHeight = textField.intrinsicContentSize.height
-        let textEnd = (textField.stringValue.isEmpty ? filterButton : clearButton).frame.minX - 4
-        textField.frame = NSRect(x: 30, y: (bounds.height - textHeight) / 2, width: max(0, textEnd - 30), height: textHeight)
+        let textEnd = clearButton.isHidden ? filterStart : clearButton.frame.minX - 4
+        textField.frame = NSRect(x: Self.textStart, y: (bounds.height - textHeight) / 2, width: max(0, textEnd - Self.textStart), height: textHeight)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         guard bounds.contains(local) else { return nil }
         for button in [clearButton, filterButton] where !button.isHidden && button.frame.contains(local) { return button }
-        return textField
+        return isExpanded ? textField : self
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(textField)
+        expand()
+        focus()
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovering = true }
+    override func mouseExited(with event: NSEvent) { isHovering = false }
+
+    // MARK: Glass
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        func capsule(_ inset: CGFloat) -> NSBezierPath {
+            let rect = bounds.insetBy(dx: inset, dy: inset)
+            return NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        }
+        let boost: CGFloat = isExpanded ? 0.05 : isHovering ? 0.03 : 0
+        // The body: lighter at the top, and the blurred desktop shows through.
+        let body = dark ? [0.15 + boost, 0.07 + boost] : [0.80 + 3 * boost, 0.55 + 5 * boost]
+        NSGradient(starting: .white.withAlphaComponent(body[0]), ending: .white.withAlphaComponent(body[1]))?.draw(in: capsule(0.5), angle: 90)
+        // A thin dark edge, then light caught along the top and bottom of the glass.
+        func rim(from outer: CGFloat, to inner: CGFloat, _ colors: [NSColor]) {
+            NSGraphicsContext.saveGraphicsState()
+            let ring = capsule(outer)
+            ring.append(capsule(inner))
+            ring.windingRule = .evenOdd
+            ring.addClip()
+            NSGradient(colors: colors)?.draw(in: bounds, angle: 90)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        let edge = NSColor.black.withAlphaComponent(dark ? 0.45 : 0.20)
+        rim(from: 0, to: 0.5, [edge, edge])
+        let light = dark ? [0.40, 0.14, 0.12, 0.26].map { $0 + 2 * boost } : [1, 0.6, 0.6, 0.9]
+        rim(from: 0.5, to: 1.5, light.map { NSColor.white.withAlphaComponent($0) })
     }
 
     func setText(_ text: String) {
         textField.stringValue = text
-        updateAppearance()
+        stateChanged()
     }
 
     func focus() {
@@ -110,6 +181,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
             let length = textField.stringValue.utf16.count
             editor.selectedRange = NSRange(location: length, length: 0)
         }
+        updateCaret()
     }
 
     var hasMarkedText: Bool {
@@ -128,31 +200,34 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     }
 
     private func applyAppearance() {
-        let hasQuery = !textField.stringValue.isEmpty
-        clearButton.isHidden = !hasQuery
-        iconView.contentTintColor = hasQuery ? Palette.blue : Palette.textSecondary
-        filterButton.image = symbolImage(kind.map(CardView.symbolName) ?? "line.3.horizontal.decrease", pointSize: kind == nil ? 13 : 11, weight: .medium)
-        filterButton.contentTintColor = kind == nil ? Palette.textSecondary : Palette.blue
-        filterButton.attributedTitle = NSAttributedString(string: kind?.displayName ?? "", attributes: [
-            .font: Fonts.system(11.5, .medium), .foregroundColor: Palette.blue
+        clearButton.isHidden = textField.stringValue.isEmpty
+        filterButton.isHidden = !isExpanded && kind == nil
+        textField.placeholderAttributedString = NSAttributedString(string: isExpanded ? Self.openPrompt : Self.closedPrompt, attributes: [
+            .font: Fonts.system(13),
+            .foregroundColor: NSColor.dynamic(light: NSColor(hex: "#5F5F68"), dark: NSColor.white.withAlphaComponent(0.74))
         ])
-        filterButton.layer?.backgroundColor = kind == nil ? nil : Palette.blue.withAlphaComponent(0.16).cgColor
+        let kindColor = NSColor.dynamic(light: NSColor(hex: "#0B4FA8"), dark: .white)
+        filterButton.image = symbolImage(kind.map(CardView.symbolName) ?? "line.3.horizontal.decrease", pointSize: kind == nil ? 13 : 11, weight: .medium)
+        filterButton.contentTintColor = kind == nil ? Palette.textPrimary : kindColor
+        filterButton.attributedTitle = NSAttributedString(string: kind?.displayName ?? "", attributes: [
+            .font: Fonts.system(11.5, .medium), .foregroundColor: kindColor
+        ])
+        filterButton.layer?.backgroundColor = kind == nil ? nil : NSColor.dynamic(light: Palette.blue.withAlphaComponent(0.18), dark: Palette.blue.withAlphaComponent(0.55)).cgColor
         filterButton.setAccessibilityValue(kind?.displayName ?? L("全部类型", "All Types"))
-        if hasQuery {
-            layer?.borderWidth = 2
-            layer?.borderColor = Palette.blue.cgColor
-            layer?.backgroundColor = NSColor.dynamic(light: NSColor.white.withAlphaComponent(0.97), dark: NSColor(calibratedWhite: 0.16, alpha: 0.85)).cgColor
-        } else {
-            let editing = window?.firstResponder === textField.currentEditor()
-            layer?.borderWidth = editing ? 1.6 : 1
-            layer?.borderColor = (editing ? Palette.blue.withAlphaComponent(0.65) : NSColor.black.withAlphaComponent(0.13)).cgColor
-            layer?.backgroundColor = NSColor.dynamic(light: NSColor.white.withAlphaComponent(0.62), dark: NSColor(calibratedWhite: 0.2, alpha: 0.55)).cgColor
-        }
+        updateCaret()
+        needsDisplay = true
         needsLayout = true
     }
 
+    /// The capsule has the focus but doesn't look like a field, so it shows no caret.
+    private func updateCaret() {
+        (textField.currentEditor() as? NSTextView)?.insertionPointColor = isExpanded ? Palette.textPrimary : .clear
+    }
+
     func controlTextDidChange(_ obj: Notification) {
-        updateAppearance()
+        // Also while an input method is composing.
+        if !textField.stringValue.isEmpty { isOpen = true }
+        stateChanged()
         // While an input method is composing (marked text), don't filter by the raw pinyin;
         // wait for the committed text so the shelf keeps its cards and only filters on commit.
         if hasMarkedText { return }

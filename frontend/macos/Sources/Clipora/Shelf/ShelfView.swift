@@ -3,7 +3,7 @@
 //  Clipora
 //
 //  Content view of the bottom shelf: pinboard tabs (+ add), search box, shortcut warning,
-//  horizontally scrolling card rail, empty states and the dynamic hints bar.
+//  horizontally scrolling card rail, empty states and the dynamic hints right of the tabs.
 //
 
 import AppKit
@@ -17,6 +17,12 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     private(set) var visibleItems: [ClipItem] = []
     private(set) var rawBoardItems: [ClipItem] = []
     private(set) var selectedID: String?
+    /// The selected cards while there are two or more, `selectedID` included; empty otherwise.
+    private(set) var multiSelection: Set<String> = []
+    var isMultiSelecting: Bool { !multiSelection.isEmpty }
+    var selectedItems: [ClipItem] {
+        isMultiSelecting ? visibleItems.filter { multiSelection.contains($0.id) } : selectedItem.map { [$0] } ?? []
+    }
     private(set) var query: String = ""
     /// Only cards of this kind are shown; nil shows all.
     private(set) var kindFilter: ClipKind? { didSet { searchBox.kind = kindFilter } }
@@ -35,6 +41,11 @@ final class ShelfView: NSView, NSTextFieldDelegate {
                                                    target: self, action: #selector(requestPermission))
     @objc private func requestPermission() {
         app?.showAccessibilitySettings(request: true)
+    }
+
+    private lazy var deleteButton = PillButton(title: "", style: .danger, target: self, action: #selector(deleteSelection))
+    @objc private func deleteSelection() {
+        app?.deleteItems(selectedItems)
     }
 
     let hintsView = HintsView(frame: .zero)
@@ -98,6 +109,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
             self?.clearQueryAndFocus(keepKind: true)
         }
         searchBox.onFilter = { [weak self] in self?.showKindMenu() }
+        searchBox.onResize = { [weak self] in self?.layoutSearchBox(animated: true) }
         topBar.addSubview(searchBox)
 
         addSubview(shortcutWarning)
@@ -142,9 +154,12 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         }
 
         // Hints
-        addSubview(hintsView)
-        permissionButton.isHidden = true
-        addSubview(permissionButton)
+        topBar.addSubview(hintsView, positioned: .below, relativeTo: tabsContainer)
+        for button in [permissionButton, deleteButton] {
+            button.isHidden = true
+            button.translatesAutoresizingMaskIntoConstraints = true
+            topBar.addSubview(button)
+        }
     }
 
     override func layout() {
@@ -153,24 +168,15 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         let h = bounds.height
         topBar.frame = NSRect(x: 0, y: 0, width: w, height: 56)
 
-        let searchWidth: CGFloat = 252
-        let searchHeight: CGFloat = 32
-        searchBox.frame = NSRect(x: w - 24 - searchWidth, y: (56 - searchHeight) / 2, width: searchWidth, height: searchHeight)
-        let tabsAvailable = max(120, w - 24 - searchWidth - 20 - 24)
-        layoutTabs(availableWidth: tabsAvailable)
+        layoutTabs()
 
         shortcutWarning.frame = NSRect(x: 20, y: 52, width: w - 40, height: 30)
 
-        let hintsHeight: CGFloat = 30
         let railTop: CGFloat = 56 + (shortcutWarning.isHidden ? 2 : 34)
-        let railBottom = h - hintsHeight
+        let railBottom = h - 8
         let railHeight = max(60, railBottom - railTop)
         railScroll.frame = NSRect(x: 0, y: railTop, width: w, height: railHeight)
         emptyState.frame = NSRect(x: 0, y: railTop, width: w, height: railHeight)
-        let inset = permissionButton.isHidden ? 0 : permissionButton.intrinsicContentSize.width + 12
-        permissionButton.frame = NSRect(x: 12, y: h - hintsHeight, width: max(0, inset - 12), height: hintsHeight)
-        // Reserve the same space on both sides so the hints stay centered next to the permission button.
-        hintsView.frame = NSRect(x: inset, y: h - hintsHeight, width: max(0, w - inset * 2), height: hintsHeight)
 
         railView.areaHeight = railHeight
         railView.cardTop = 4
@@ -182,24 +188,47 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         }
     }
 
-    private func layoutTabs(availableWidth: CGFloat) {
+    /// Left of the first tab, growing to the left, so the tabs stay where they are.
+    private var searchBoxTarget = NSRect.zero
+
+    private func layoutSearchBox(animated: Bool = false) {
+        let right = tabsContainer.frame.minX - 10
+        let width = searchBox.preferredWidth(in: right - 24)
+        let target = NSRect(x: right - width, y: (56 - SearchBoxView.height) / 2, width: width, height: SearchBoxView.height)
+        // The first key both opens the box and reloads the cards; that layout must not cut the motion short.
+        guard target != searchBoxTarget else { return }
+        searchBoxTarget = target
+        let moves = animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = moves ? 0.24 : 0
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0.9, 0.3, 1)
+            if moves { searchBox.animator().frame = target } else { searchBox.frame = target }
+        }
+    }
+
+    /// The search box, the tabs, then hints or a button. The tabs are centered on the whole shelf and
+    /// move only when they would leave too little room for the open search box.
+    private func layoutTabs() {
         for view in tabViews { view.removeFromSuperview() }
         tabViews = []
-        let orderedBoards = boards // The system board first, then custom boards by sort order.
-        let tabW: CGFloat = 30
-        let boardWidths = orderedBoards.map { BoardTabView.width(for: $0) }
-        let plusWidth: CGFloat = 28
-        let totalTabs = boardWidths.reduce(0, +) + CGFloat(max(0, orderedBoards.count - 1)) * 2
-        let total = totalTabs + 2 + plusWidth
-        // Center on the whole shelf, shifting left only when the group would reach the search box.
-        let inset: CGFloat = 24
-        let startX = max(0, min((bounds.width - total) / 2 - inset, availableWidth - total))
-        var x = startX
-        for (idx, board) in orderedBoards.enumerated() {
-            let w = boardWidths[idx]
-            if x + w > availableWidth - 4 { break }
+        var right = bounds.width - 24
+        if let button = [deleteButton, permissionButton].first(where: { !$0.isHidden }) {
+            let width = button.intrinsicContentSize.width
+            button.frame = NSRect(x: right - width, y: (56 - 28) / 2, width: width, height: 28)
+            right -= width + 14
+        }
+        let tabHeight: CGFloat = 30, plusWidth: CGFloat = 28
+        let searchRoom: CGFloat = 24 + 170 + 10
+        // The system board first, then custom boards by sort order.
+        let total = boards.reduce(plusWidth) { $0 + BoardTabView.width(for: $1) + 2 }
+        let start = max(searchRoom, min((bounds.width - total) / 2, right - total))
+        let available = max(120, right - start)
+        var x: CGFloat = 0
+        for board in boards {
+            let width = BoardTabView.width(for: board)
+            if x + width > available - 2 - plusWidth { break }
             let tab = BoardTabView(board: board, selected: board.id == currentBoard.id)
-            tab.frame = NSRect(x: x, y: 0, width: w, height: tabW)
+            tab.frame = NSRect(x: x, y: (56 - tabHeight) / 2, width: width, height: tabHeight)
             tab.onClick = { [weak self] in
                 self?.applyBoard(board.id)
             }
@@ -210,15 +239,13 @@ final class ShelfView: NSView, NSTextFieldDelegate {
             }
             tabsContainer.addSubview(tab)
             tabViews.append(tab)
-            x += w + 2
+            x += width + 2
         }
-        addBoardButton.frame = NSRect(x: min(x, availableWidth - plusWidth), y: (56 - 28) / 2, width: plusWidth, height: 28)
-        tabsContainer.frame = NSRect(x: inset, y: 0, width: availableWidth, height: 56)
-        tabsContainer.layer?.masksToBounds = true
-        tabsContainer.wantsLayer = true
-        for tab in tabViews {
-            tab.frame.origin.y = (56 - tabW) / 2
-        }
+        addBoardButton.frame = NSRect(x: x, y: (56 - 28) / 2, width: plusWidth, height: 28)
+        tabsContainer.frame = NSRect(x: start, y: 0, width: x + plusWidth, height: 56)
+        let hintsStart = tabsContainer.frame.maxX + 20
+        hintsView.frame = NSRect(x: hintsStart, y: (56 - 30) / 2, width: max(0, right - hintsStart), height: 30)
+        layoutSearchBox()
     }
 
     // MARK: Data loading
@@ -228,6 +255,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         query = ""
         kindFilter = nil
         searchBox.setText("")
+        searchBox.collapse()
         warningDismissed = false
         // Always open on the newest card, not where the shelf was left last time.
         reloadData(persist: true, resetScroll: true, forceFirstSelection: true)
@@ -246,11 +274,16 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         rawBoardItems = (try? app.store.items(inBoard: board.id)) ?? []
         visibleItems = filterItems(rawBoardItems)
 
+        // A reload that keeps the selection keeps all of it, minus cards that are gone.
+        let keepsSelection = !forceFirstSelection && (preferredSelection == nil || preferredSelection == selectedID)
+        let kept = keepsSelection ? visibleItems.map(\.id).filter(multiSelection.contains) : []
+        multiSelection = kept.count > 1 ? Set(kept) : []
+
         let candidate = forceFirstSelection ? nil : (preferredSelection ?? selectedID ?? prefs.selectedItemID)
         if let candidate, visibleItems.contains(where: { $0.id == candidate }) {
             selectedID = candidate
         } else {
-            selectedID = visibleItems.first?.id
+            selectedID = kept.first ?? visibleItems.first?.id
         }
         if persist { persistSelectionIfNeeded() }
 
@@ -263,7 +296,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         } else {
             emptyState.isHidden = true
             railScroll.isHidden = false
-            railView.setItems(visibleItems, selectedID: selectedID, tokens: tokens, boards: boards, app: app, shelf: self)
+            railView.setItems(visibleItems, selectedID: selectedID, multiSelection: multiSelection, tokens: tokens, boards: boards, app: app, shelf: self)
             if resetScroll {
                 scrollToStart()
                 layoutSubtreeIfNeeded()
@@ -336,7 +369,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         // Rebuild tabs only when board list changed.
         let built = tabViews.map(\.board)
         if built != boards || tabViews.count != boards.count {
-            layoutTabs(availableWidth: max(120, bounds.width - 24 - 252 - 20 - 24))
+            layoutTabs()
         }
         for tab in tabViews {
             tab.isSelectedTab = tab.board.id == currentBoard.id
@@ -354,6 +387,15 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         if !prefs.directPaste {
             flags.append(HintSegment(keys: ["⌘V"], text: L("直接粘贴已关闭 · 回车复制，再按 ⌘V 粘贴", "Return to copy · ⌘V to paste"), color: Palette.warnOrange))
         }
+        deleteButton.isHidden = !isMultiSelecting
+        if isMultiSelecting {
+            deleteButton.title = L("删除 \(multiSelection.count) 项", "Delete \(multiSelection.count) Items")
+            permissionButton.isHidden = true
+            needsLayout = true
+            hintsView.segments = [HintSegment(keys: ["⌫"], text: L("删除", "Delete")),
+                                  HintSegment(keys: ["esc"], text: L("取消多选", "Deselect"))]
+            return
+        }
         permissionButton.isHidden = !prefs.directPaste || app.services.automation.accessibilityStatus == .granted
         needsLayout = true
         if prefs.alwaysPlainText {
@@ -364,6 +406,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         segments.append(HintSegment(keys: ["↩"], text: L("粘贴", "Paste")))
         segments.append(HintSegment(keys: [L("空格", "Space")], text: L("快速查看", "Quick Look")))
         segments.append(HintSegment(keys: [L("右键", "Right-click")], text: L("钉起来 · 删除", "Pin · Delete")))
+        segments.append(HintSegment(keys: [L("⌘ 点按", "⌘-click")], text: L("多选", "Select several")))
         hintsView.segments = segments
     }
 
@@ -384,12 +427,42 @@ final class ShelfView: NSView, NSTextFieldDelegate {
 
     func selectItem(_ id: String, scroll: Bool = true, persist: Bool = true) {
         guard visibleItems.contains(where: { $0.id == id }) else { return }
-        if selectedID != id {
-            selectedID = id
-            railView.updateSelection(id)
+        if selectedID != id || isMultiSelecting {
+            setSelection(id)
             if persist { persistSelectionIfNeeded() }
         }
         if scroll { scrollSelectedIntoView(animated: false) }
+    }
+
+    private func setSelection(_ id: String, multi: Set<String> = []) {
+        let countChanged = multi.count > 1 ? multi.count != multiSelection.count : isMultiSelecting
+        selectedID = id
+        multiSelection = multi.count > 1 ? multi : []
+        railView.updateSelection(id, multiSelection: multiSelection)
+        if countChanged { refreshHints() }
+    }
+
+    /// ⌘-click: add or remove one card. At least one card stays selected.
+    func toggleSelection(_ id: String) {
+        var ids = Set(selectedItems.map(\.id))
+        if ids.remove(id) == nil {
+            ids.insert(id)
+            setSelection(id, multi: ids)
+        } else if let selectedID, let next = ids.contains(selectedID) ? selectedID : visibleItems.first(where: { ids.contains($0.id) })?.id {
+            setSelection(next, multi: ids)
+        }
+        persistSelectionIfNeeded()
+    }
+
+    /// ⇧-click: select everything between the last plain or ⌘-clicked card and this one.
+    func extendSelection(to id: String) {
+        guard let end = visibleItems.firstIndex(where: { $0.id == id }) else { return }
+        let start = visibleItems.firstIndex { $0.id == selectedID } ?? end
+        setSelection(visibleItems[start].id, multi: Set(visibleItems[min(start, end)...max(start, end)].map(\.id)))
+    }
+
+    func clearMultiSelection() {
+        if let selectedID { selectItem(selectedID, scroll: false) }
     }
 
     func moveSelection(by delta: Int, persist: Bool = true) {
@@ -517,6 +590,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     /// Clear search without forcing first selection (used when hiding/showing).
     func setQueryProgrammatically(_ text: String) {
         searchBox.setText(text)
+        searchBox.collapse()
         query = text
     }
 

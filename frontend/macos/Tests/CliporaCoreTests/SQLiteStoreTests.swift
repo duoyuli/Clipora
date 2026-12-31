@@ -650,6 +650,43 @@ struct SQLiteStoreTests {
         }
     }
 
+    @Test("deleting several items at once: one undo restores content, pins and board order")
+    func batchDeleteAndUndo() throws {
+        try withStore("batch-delete") { store, _, _ in
+            let board = try store.createBoard(name: "板", colorHex: "#FF6259")
+            let ids = try (0..<6).map { try simpleItem(store, "卡\($0)", at: Double($0)).id }
+            for id in ids { _ = try store.pin(itemID: id, toBoard: board.id) }
+            try store.updatePreferences { $0.selectedItemID = ids[3] }
+            func boardOrder() throws -> [String] { try store.items(inBoard: board.id).map(\.id) }
+            let history = try store.items(inBoard: Board.systemID).map(\.id)
+
+            // Scattered cards, not in board order.
+            let batch = [ids[4], ids[0], ids[3], ids[1]]
+            let deleted = try store.deleteItems(ids: batch + ["missing"])
+            #expect(deleted.map(\.item.id) == batch)
+            #expect(try boardOrder() == [ids[2], ids[5]])
+            #expect(try store.loadPreferences().selectedItemID == nil)
+            #expect(try store.undoDelete(deleted).count == 4)
+            #expect(try boardOrder() == ids)
+            #expect(try store.items(inBoard: Board.systemID).map(\.id) == history)
+            #expect(try store.loadPreferences().selectedItemID == ids[3])
+
+            let removed = try store.removeItemsFromBoard(itemIDs: batch, boardID: board.id)
+            #expect(removed.count == 4)
+            #expect(try store.itemCount() == 6)
+            #expect(try boardOrder() == [ids[2], ids[5]])
+            try store.undoRemoveFromBoard(removed)
+            #expect(try boardOrder() == ids)
+
+            // A single undo also keeps its place when an earlier removal left a gap.
+            _ = try store.removeItemFromBoard(itemID: ids[0], boardID: board.id)
+            _ = try store.removeItemFromBoard(itemID: ids[1], boardID: board.id)
+            let last = try #require(try store.removeItemFromBoard(itemID: ids[4], boardID: board.id))
+            _ = try store.undoRemoveFromBoard(last)
+            #expect(try boardOrder() == [ids[2], ids[3], ids[4], ids[5]])
+        }
+    }
+
     // MARK: Clear history
 
     @Test("clear history deletes unpinned rows + attachments and keeps pinned items")

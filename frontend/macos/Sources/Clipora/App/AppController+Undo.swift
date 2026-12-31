@@ -4,39 +4,48 @@ import CliporaCore
 extension CliporaAppController {
     // MARK: Delete & undo
 
-    func deleteItem(_ item: ClipItem) {
-        let board = shelfController.shelfView.currentBoard
-        let visible = shelfController.shelfView.visibleItems
-        guard let idx = visible.firstIndex(where: { $0.id == item.id }) else { return }
-        let neighbor: String? = (idx + 1 < visible.count) ? visible[idx + 1].id : (idx > 0 ? visible[idx - 1].id : nil)
+    func deleteItem(_ item: ClipItem) { deleteItems([item]) }
+
+    /// Delete cards together: from the open pinboard, or for good when the history is open. One undo restores them all.
+    func deleteItems(_ items: [ClipItem]) {
+        let shelf = shelfController.shelfView
+        let board = shelf.currentBoard
+        let visible = shelf.visibleItems
+        let ids = Set(items.map(\.id))
+        let victims = visible.filter { ids.contains($0.id) }
+        guard let first = visible.firstIndex(where: { ids.contains($0.id) }) else { return }
+        let neighbor = (visible[first...].first { !ids.contains($0.id) } ?? visible[..<first].last)?.id
+        let name = victims.count == 1 ? L("「\(victims[0].displayTitle)」", "“\(victims[0].displayTitle)”")
+            : L(" \(victims.count) 项", "\(victims.count) items")
 
         // Only one undo window at a time: finalize any previous pending delete immediately.
         finalizePendingUndo()
 
         do {
+            let action: UndoAction
+            let message: String
             if board.isCustom {
-                guard let snapshot = try store.removeItemFromBoard(itemID: item.id, boardID: board.id) else { return }
-                updatePreferences { $0.selectedItemID = neighbor }
-                shelfController.shelfView.reloadData(preferredSelection: neighbor, persist: false, resetScroll: false)
-                if quickLook.isOpen && quickLook.currentItem?.id == item.id { quickLook.dismissForPaste() }
-                setUndo(.removed(snapshot))
-                toast.show(L("已从「\(board.name)」移除「\(item.displayTitle)」", "Removed “\(item.displayTitle)” from “\(board.name)”"), duration: 7.0, actionLabel: L("撤销", "Undo"), onAction: { [weak self] in
-                    self?.performUndo()
-                })
+                let snapshots = try store.removeItemsFromBoard(itemIDs: victims.map(\.id), boardID: board.id)
+                guard !snapshots.isEmpty else { return }
+                action = .removed(snapshots)
+                message = L("已从「\(board.name)」移除\(name)", "Removed \(name) from “\(board.name)”")
             } else {
-                guard let snapshot = try store.deleteItem(id: item.id) else { return }
-                updatePreferences { $0.selectedItemID = neighbor }
-                shelfController.shelfView.reloadData(preferredSelection: neighbor, persist: false, resetScroll: false)
-                if quickLook.isOpen && quickLook.currentItem?.id == item.id { quickLook.dismissForPaste() }
-                setUndo(.deleted(snapshot))
-                toast.show(L("已删除「\(item.displayTitle)」", "Deleted “\(item.displayTitle)”"), duration: 7.0, actionLabel: L("撤销", "Undo"), onAction: { [weak self] in
-                    self?.performUndo()
-                })
+                let snapshots = try store.deleteItems(ids: victims.map(\.id))
+                guard !snapshots.isEmpty else { return }
+                action = .deleted(snapshots)
+                message = L("已删除\(name)", "Deleted \(name)")
             }
+            updatePreferences { $0.selectedItemID = neighbor }
+            shelf.reloadData(preferredSelection: neighbor, persist: false, resetScroll: false)
+            if quickLook.isOpen, let shown = quickLook.currentItem?.id, ids.contains(shown) { quickLook.dismissForPaste() }
+            setUndo(action)
+            toast.show(message, duration: 7.0, actionLabel: L("撤销", "Undo"), onAction: { [weak self] in
+                self?.performUndo()
+            })
             if preferencesController.isVisible { preferencesController.refreshAll() }
         } catch {
             toast.show(L("删除失败：\(error.localizedDescription)", "Could not delete item. \(error.localizedDescription)"))
-            shelfController.shelfView.reloadData(preferredSelection: shelfController.shelfView.selectedID, persist: false, resetScroll: false)
+            shelf.reloadData(preferredSelection: shelf.selectedID, persist: false, resetScroll: false)
         }
     }
 
@@ -56,8 +65,8 @@ extension CliporaAppController {
         undoTimer = nil
         guard let action = undoAction else { return }
         undoAction = nil
-        if case .deleted(let snapshot) = action {
-            try? store.finalizeDelete(snapshot)
+        if case .deleted(let snapshots) = action {
+            for snapshot in snapshots { try? store.finalizeDelete(snapshot) }
         }
     }
 
@@ -68,16 +77,16 @@ extension CliporaAppController {
         undoAction = nil
         do {
             switch action {
-            case .deleted(let snapshot):
-                let restored = try store.undoDelete(snapshot)
+            case .deleted(let snapshots):
+                let restored = try store.undoDelete(snapshots)
                 reloadPreferencesFromStore()
-                let preferred = _preferences.selectedItemID ?? restored.id
+                let preferred = _preferences.selectedItemID ?? restored.first?.id
                 shelfController.shelfView.reloadData(preferredSelection: preferred, persist: true, resetScroll: false)
                 toast.show(L("已撤销", "Undone"))
-            case .removed(let snapshot):
-                let restored = try store.undoRemoveFromBoard(snapshot)
+            case .removed(let snapshots):
+                let restored = try store.undoRemoveFromBoard(snapshots)
                 reloadPreferencesFromStore()
-                let preferred = snapshot.wasSelected ? snapshot.itemID : (shelfController.shelfView.selectedID ?? restored.id)
+                let preferred = snapshots.first(where: \.wasSelected)?.itemID ?? shelfController.shelfView.selectedID ?? restored.first?.id
                 shelfController.shelfView.reloadData(preferredSelection: preferred, persist: true, resetScroll: false)
                 toast.show(L("已撤销", "Undone"))
             }

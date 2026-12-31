@@ -21,7 +21,7 @@ final class RetentionPanelView: NSStackView {
     let quotaCustomRow: SettingsRow
     let quotaCustomField = NSTextField(frame: .zero)
     private let usage: UsageSummary
-    let clearButton = PillButton(title: L("清除历史…", "Clear History…"), style: .danger)
+    let clearButton = PillButton(title: L("清除历史…", "Clear History…"), style: .destructive)
 
     var onDaysPresetSelected: ((Int?) -> Void)?
     var onDaysCustomApply: ((String) -> Void)?
@@ -58,7 +58,7 @@ final class RetentionPanelView: NSStackView {
             SettingsRow(title: quotaTitle, control: quotaPicker), quotaCustomRow
         ])
         let footnote = SettingsPage.footnote(L("超出后从最旧的内容开始清理，钉起的内容始终保留。", "The oldest items are removed first. Pinned items are always kept."))
-        for view in [SettingsCard([usage]), limits, footnote] {
+        for view in [usage, limits, footnote] {
             addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
@@ -136,7 +136,7 @@ final class RetentionPanelView: NSStackView {
     func setQuotaError(_ message: String) { showError(message, in: quotaCustomRow) }
 
     private func showError(_ message: String, in row: SettingsRow) {
-        row.setNote(message, color: Palette.dangerRed)
+        row.setNote(message, color: Palette.destructiveText)
         if !message.isEmpty { row.isHidden = false }
         onLayoutChanged?()
     }

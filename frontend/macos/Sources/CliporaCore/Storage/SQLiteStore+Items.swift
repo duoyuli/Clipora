@@ -16,7 +16,7 @@ extension SQLiteStore {
         stmt.bindText(1, id)
         guard try stmt.step(db: handle) else { return nil }
         let pins = try pinnedBoardIDsUnlocked(itemID: id)
-        return itemFromRow(stmt, pinsMap: [id: pins])
+        return itemFromRow(stmt, pinsMap: [id: pins], imageTexts: try imageTextsUnlocked(id: id))
     }
 
     private func itemByHashUnlocked(_ hash: String) throws -> ClipItem? {
@@ -39,9 +39,10 @@ extension SQLiteStore {
         let handle = try ensureOpenUnlocked()
         let stmt = try SQLiteStatement(db: handle, sql: "SELECT \(Self.itemColumns) FROM items ORDER BY created_at DESC, rowid DESC")
         let pins = try pinnedMapUnlocked()
+        let texts = try imageTextsUnlocked()
         var items: [ClipItem] = []
         while try stmt.step(db: handle) {
-            items.append(itemFromRow(stmt, pinsMap: pins))
+            items.append(itemFromRow(stmt, pinsMap: pins, imageTexts: texts))
         }
         return items
     }
@@ -63,9 +64,10 @@ extension SQLiteStore {
         let stmt = try SQLiteStatement(db: handle, sql: "SELECT \(Self.itemColumns.split(separator: ",").map { "i." + $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")) FROM items i JOIN board_items bi ON bi.item_id = i.id WHERE bi.board_id = ? ORDER BY bi.position ASC, bi.rowid ASC")
         stmt.bindText(1, boardID)
         let pins = try pinnedMapUnlocked()
+        let texts = try imageTextsUnlocked()
         var items: [ClipItem] = []
         while try stmt.step(db: handle) {
-            items.append(itemFromRow(stmt, pinsMap: pins))
+            items.append(itemFromRow(stmt, pinsMap: pins, imageTexts: texts))
         }
         return items
     }
@@ -233,22 +235,27 @@ extension SQLiteStore {
     /// immediately; the attachment file is kept until `finalizeDelete(_:)` so `undoDelete(_:)`
     /// can restore the card. Returns nil when the item does not exist.
     public func deleteItem(id: String, now: Date = Date()) throws -> DeletedItemSnapshot? {
+        try deleteItems(ids: [id], now: now).first
+    }
+
+    /// Delete several items in one transaction. Ids that no longer exist are skipped.
+    public func deleteItems(ids: [String], now: Date = Date()) throws -> [DeletedItemSnapshot] {
         lock.lock(); defer { lock.unlock() }
         _ = try ensureOpenUnlocked()
         return try transactionUnlocked {
-            guard let item = try itemUnlocked(id: id) else { return nil }
-            let ordered = try allItemsUnlocked()
-            let originalIndex = ordered.firstIndex(where: { $0.id == id }) ?? 0
-            let placements = try pinnedPlacementsUnlocked(itemID: id)
-            var prefs = try loadPreferencesUnlocked()
-            let wasSelected = prefs.selectedItemID == id
-            if wasSelected {
-                prefs.selectedItemID = nil
-                try savePreferencesUnlocked(prefs)
+            let ordered = try boardUnlocked(id: Board.systemID)?.itemIds ?? []
+            let indices = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, $0.offset) })
+            let selected = try loadPreferencesUnlocked().selectedItemID
+            let snapshots: [DeletedItemSnapshot] = try ids.compactMap { id in
+                guard let item = try itemUnlocked(id: id) else { return nil }
+                let snapshot = DeletedItemSnapshot(item: item, originalIndex: indices[id] ?? 0,
+                                                   pinnedBoards: try pinnedPlacementsUnlocked(itemID: id),
+                                                   wasSelected: selected == id, deletedAt: now)
+                try deleteItemRowUnlocked(id: id, removeAttachment: false)
+                return snapshot
             }
-            try deleteItemRowUnlocked(id: id, removeAttachment: false)
-            return DeletedItemSnapshot(item: item, originalIndex: originalIndex, pinnedBoards: placements,
-                                       wasSelected: wasSelected, deletedAt: now)
+            try clearSelectionIfDeletedUnlocked(Set(snapshots.map(\.item.id)))
+            return snapshots
         }
     }
 
@@ -368,36 +375,42 @@ extension SQLiteStore {
     /// selection. Idempotent when the item already exists.
     @discardableResult
     public func undoDelete(_ snapshot: DeletedItemSnapshot) throws -> ClipItem {
+        try undoDelete([snapshot]).first ?? snapshot.item
+    }
+
+    /// Restore items deleted together, in one transaction.
+    @discardableResult
+    public func undoDelete(_ snapshots: [DeletedItemSnapshot]) throws -> [ClipItem] {
         lock.lock(); defer { lock.unlock() }
         _ = try ensureOpenUnlocked()
         return try transactionUnlocked {
-            if let existing = try itemUnlocked(id: snapshot.item.id) {
-                if snapshot.wasSelected { try setSelectedItemUnlocked(snapshot.item.id) }
-                return existing
-            }
-            // If identical content was re-copied after deletion, merge pins into that newer card
-            // instead of violating the content_hash UNIQUE constraint.
-            if let newer = try itemByHashUnlocked(snapshot.item.contentHash), newer.id != snapshot.item.id {
-                for placement in snapshot.pinnedBoards {
-                    try restorePinPlacementUnlocked(itemID: newer.id, placement: placement)
+            var ids: [String] = []
+            var pins: [(itemID: String, placement: PinnedBoardPlacement)] = []
+            for snapshot in snapshots {
+                var id = snapshot.item.id
+                if try !itemExistsUnlocked(id: id) {
+                    // If identical content was re-copied after deletion, merge pins into that newer card
+                    // instead of violating the content_hash UNIQUE constraint.
+                    if let newer = try itemByHashUnlocked(snapshot.item.contentHash) {
+                        id = newer.id
+                    } else {
+                        try insertItemRowUnlocked(snapshot.item)
+                        if !snapshot.item.imageText.isEmpty { try setImageTextUnlocked(snapshot.item.imageText, forItem: id) }
+                    }
+                    pins += snapshot.pinnedBoards.map { (id, $0) }
                 }
-                if snapshot.wasSelected { try setSelectedItemUnlocked(newer.id) }
-                if let refreshed = try itemUnlocked(id: newer.id) { return refreshed }
-                return newer
+                if snapshot.wasSelected { try setSelectedItemUnlocked(id) }
+                ids.append(id)
             }
-            let item = snapshot.item
-            try insertItemRowUnlocked(item)
-            for placement in snapshot.pinnedBoards.sorted(by: { $0.position < $1.position }) {
-                try restorePinPlacementUnlocked(itemID: item.id, placement: placement)
+            // Last position first: making room for a card then never moves the ones that belong before it.
+            for pin in pins.sorted(by: { $0.placement.position > $1.placement.position }) {
+                try restorePinPlacementUnlocked(itemID: pin.itemID, placement: pin.placement)
             }
-            if snapshot.wasSelected {
-                try setSelectedItemUnlocked(item.id)
-            }
-            return try itemUnlocked(id: item.id) ?? item
+            return try ids.compactMap { try itemUnlocked(id: $0) }
         }
     }
 
-    private func restorePinPlacementUnlocked(itemID: String, placement: PinnedBoardPlacement) throws {
+    func restorePinPlacementUnlocked(itemID: String, placement: PinnedBoardPlacement) throws {
         guard let board = try boardUnlocked(id: placement.boardID), board.isCustom else { return }
         let handle = try ensureOpenUnlocked()
         let existsStmt = try SQLiteStatement(db: handle, sql: "SELECT 1 FROM board_items WHERE board_id = ? AND item_id = ? LIMIT 1")

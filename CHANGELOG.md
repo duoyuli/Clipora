@@ -1,5 +1,33 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.10
+
+### 新功能
+
+- 图片里的文字也能搜到了，中文和英文都支持。识别只在这台 Mac 上进行，大约每 10 分钟处理一批新图片，以前复制的图片也会陆续补上。从访达复制的图片文件不会识别。
+- 可以一次删除多条：按住 ⌘ 点选，或按住 ⇧ 选一段，再按 ⌫ 或点「删除」。删错了可以一次撤销。在记事板里删除，只会从记事板移出。
+
+### 改进
+
+- 搜索框移到「剪贴板历史」旁边，平时收成一个小按钮，点它、按 ⌘F 或直接打字就会展开。按 Esc 先清空搜索，再收起搜索框，最后关闭面板。
+- 按键提示移到右上角，底部不再占用空间。
+- 重新设计偏好设置的三个页面，顺序改为通用、隐私、历史记录。
+
+<details><summary>English</summary>
+
+### New
+
+- Search now finds text inside images, in Chinese and English. It is read on this Mac, in a batch about every 10 minutes, and images you copied earlier are added over time. Image files copied from Finder are not read.
+- You can delete several items at once: ⌘-click them, or ⇧-click to select a range, then press ⌫ or click Delete. One undo brings them all back. On a pinboard, they are only removed from the board.
+
+### Improved
+
+- The search box now sits next to Clipboard History as a small button. Click it, press ⌘F or just start typing to open it. Esc clears the search first, then closes the search box, then the shelf.
+- The keyboard hints moved to the top right, so they no longer take up space at the bottom.
+- The three Settings pages have a new design and are now ordered General, Privacy, History.
+
+</details>
+
 ## 2026.12.31.9
 
 ### 改进

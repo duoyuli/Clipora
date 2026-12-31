@@ -247,7 +247,7 @@ final class DialogController {
         let buttonY = cardHeight - padding - 30
         let confirmWidth = max(72, ceil((confirmLabel as NSString).size(withAttributes: [.font: Fonts.system(13, .medium)]).width) + 28)
         let cancelWidth = max(64, ceil((cancelLabel as NSString).size(withAttributes: [.font: Fonts.system(13, .medium)]).width) + 28)
-        let confirmButton = PillButton(title: confirmLabel, style: danger ? .danger : .primary, target: self, action: #selector(confirmTapped(_:)))
+        let confirmButton = PillButton(title: confirmLabel, style: danger ? .confirmDelete : .primary, target: self, action: #selector(confirmTapped(_:)))
         confirmButton.frame = NSRect(x: width - padding - confirmWidth, y: buttonY, width: confirmWidth, height: 30)
         card.addSubview(confirmButton)
         let cancelButton = PillButton(title: cancelLabel, style: .secondary, target: self, action: #selector(cancelTapped(_:)))

@@ -63,9 +63,12 @@ final class PillButton: NSButton {
         case primary
         case secondary
         case danger
+        /// Deletes something: solid red to confirm, plain with red text to begin.
+        case confirmDelete
+        case destructive
         case ghost
         case warningLink
-        case blueText
+        case quiet
         case toast
     }
 
@@ -90,6 +93,7 @@ final class PillButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var title: String { didSet { applyStyle() } }
+    override var isEnabled: Bool { didSet { applyStyle() } }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -98,7 +102,7 @@ final class PillButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         let size = attributedTitle.size()
-        return NSSize(width: ceil(size.width) + 24, height: style == .ghost || style == .blueText ? 22 : (style == .toast ? 26 : 30))
+        return NSSize(width: ceil(size.width) + (style == .quiet ? 16 : 24), height: style == .ghost ? 22 : style == .quiet ? 24 : (style == .toast ? 26 : 30))
     }
 
     override var acceptsFirstResponder: Bool { false }
@@ -134,33 +138,39 @@ final class PillButton: NSButton {
         switch style {
         case .primary:
             titleColor = .white
-            bg = isHovering ? Palette.accent.blended(withFraction: 0.12, of: .black) ?? Palette.accent : Palette.accent
+            bg = isHovering ? Palette.action.blended(withFraction: 0.12, of: .black) ?? Palette.action : Palette.action
         case .secondary:
             titleColor = Palette.textPrimary
-            bg = NSColor.dynamic(light: NSColor(hex: "#F1F1F4"), dark: NSColor(hex: "#3A3A42"))
+            bg = Palette.buttonFill
         case .danger:
             titleColor = Palette.dangerRed
             bg = NSColor.dynamic(light: NSColor(hex: "#FCECEC"), dark: NSColor(hex: "#4A2A2C"))
+        case .confirmDelete:
+            titleColor = .white
+            bg = NSColor(hex: isHovering ? "#B02A29" : "#C9302F")
+        case .destructive:
+            titleColor = Palette.destructiveText
+            bg = Palette.buttonFill
         case .ghost:
             titleColor = Palette.textSecondary
             bg = .clear
         case .warningLink:
             titleColor = Palette.warnOrange
             bg = isHovering ? Palette.warnOrange.withAlphaComponent(0.12) : .clear
-        case .blueText:
-            titleColor = Palette.blue
-            bg = .clear
+        case .quiet:
+            titleColor = isHovering ? Palette.textPrimary : Palette.textSecondary
+            bg = isHovering ? Palette.textPrimary.withAlphaComponent(0.08) : .clear
         case .toast:
             titleColor = Palette.textPrimary
             bg = Palette.textPrimary.withAlphaComponent(isHovering ? 0.20 : 0.10)
         }
         // cgColor resolves against the current drawing appearance, which is not ours outside draw().
-        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = bg.cgColor }
-        layer?.cornerRadius = 7
-        let weight: NSFont.Weight = style == .primary ? .semibold : .medium
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = (isEnabled ? bg : Palette.disabledFill).cgColor }
+        layer?.cornerRadius = style == .quiet ? 4 : 7
+        let weight: NSFont.Weight = style == .primary || style == .confirmDelete ? .semibold : .medium
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: Fonts.system(13, weight),
-            .foregroundColor: titleColor
+            .font: Fonts.system(style == .quiet ? 12 : 13, weight),
+            .foregroundColor: isEnabled ? titleColor : Palette.disabledText
         ])
         invalidateIntrinsicContentSize()
     }

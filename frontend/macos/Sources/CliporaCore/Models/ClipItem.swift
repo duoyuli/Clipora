@@ -90,6 +90,8 @@ public struct ClipItem: Codable, Equatable, Hashable, Sendable {
     public var url: String?
     public var files: [CapturedFile]
     public var imageSize: PixelSize?
+    /// Text recognized in an image, for searching only; empty when there is none or it wasn't read yet.
+    public var imageText: String
     public var characterCount: Int
     /// Attachment file name relative to `AppPaths.attachmentsDirectory` (image/richText payload).
     public var attachmentFile: String?
@@ -118,6 +120,7 @@ public struct ClipItem: Codable, Equatable, Hashable, Sendable {
         url: String? = nil,
         files: [CapturedFile] = [],
         imageSize: PixelSize? = nil,
+        imageText: String = "",
         characterCount: Int = 0,
         attachmentFile: String? = nil,
         attachmentType: String? = nil,
@@ -138,6 +141,7 @@ public struct ClipItem: Codable, Equatable, Hashable, Sendable {
         self.url = url
         self.files = files
         self.imageSize = imageSize
+        self.imageText = imageText
         self.characterCount = characterCount
         self.attachmentFile = attachmentFile
         self.attachmentType = attachmentType

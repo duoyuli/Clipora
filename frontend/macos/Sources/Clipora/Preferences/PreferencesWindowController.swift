@@ -2,7 +2,7 @@
 //  PreferencesWindowController.swift
 //  Clipora
 //
-//  Native settings window with three pages: 通用 / 历史记录 / 隐私. The window grows and
+//  Native settings window with three pages: 通用 / 隐私 / 历史记录. The window grows and
 //  shrinks with the page, so nothing is hidden behind a scroll bar.
 //
 
@@ -10,7 +10,7 @@ import AppKit
 import CliporaCore
 
 enum PrefsTab: Int, CaseIterable {
-    case general, history, privacy
+    case general, privacy, history
 
     var title: String {
         switch self {
@@ -75,31 +75,33 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     private var permissionTimer: Timer?
 
     // General
-    private var directPasteSwitch: NSSwitch?
-    private var alwaysPlainSwitch: NSSwitch?
-    private var launchSwitch: NSSwitch?
-    private var menuBarSwitch: NSSwitch?
+    private var directPasteSwitch: ToggleSwitch?
+    private var alwaysPlainSwitch: ToggleSwitch?
+    private var launchSwitch: ToggleSwitch?
+    private var menuBarSwitch: ToggleSwitch?
     private var permissionRow: SettingsRow?
     private var permissionButton: PillButton?
     private var launchRow: SettingsRow?
-    private var updateRow: SettingsRow?
+    private var generalHeader: SettingsHeader?
     private var updateButton: PillButton?
+    private var installButton: PillButton?
     private var releaseButton: PillButton?
-    private var autoUpdateSwitch: NSSwitch?
+    private var autoUpdateSwitch: ToggleSwitch?
 
     // Shortcut
     private var shortcutWarning: ShortcutWarningBanner?
     var recorderRow: SettingsRow?
-    var recorderButton: PillButton?
+    var recorderButton: KeycapButton?
     var isRecording = false
 
     // History
     private(set) var retentionPanel: RetentionPanelView?
 
     // Privacy
-    private var ignorePasswordsSwitch: NSSwitch?
-    private var ignoreAutoGenSwitch: NSSwitch?
-    private var addExcludeButton: PillButton?
+    private var ignorePasswordsSwitch: ToggleSwitch?
+    private var ignoreAutoGenSwitch: ToggleSwitch?
+    private var privacyHeader: SettingsHeader?
+    private var excludeRow: SettingsRow?
     private var excludeList: NSScrollView?
     private var excludeListHeight: NSLayoutConstraint?
     var appPicker: NSPopover?
@@ -226,7 +228,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
             pageStack.translatesAutoresizingMaskIntoConstraints = false
             rootView.addSubview(pageStack)
             NSLayoutConstraint.activate([
-                pageStack.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 20),
+                pageStack.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 18),
                 pageStack.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
                 pageStack.widthAnchor.constraint(equalToConstant: Self.width - 40)
             ])
@@ -249,7 +251,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     func finalizePageLayout() {
         guard isBuilt else { return }
         rootView.layoutSubtreeIfNeeded()
-        let content = NSSize(width: Self.width, height: ceil(pageStack.fittingSize.height) + 40)
+        let content = NSSize(width: Self.width, height: ceil(pageStack.fittingSize.height) + 38)
         guard content != rootView.frame.size else { return }
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
         frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
@@ -263,17 +265,17 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         view.widthAnchor.constraint(equalTo: pageStack.widthAnchor).isActive = true
     }
 
-    private func toggle(_ title: String, _ action: Selector) -> NSSwitch {
-        let control = NSSwitch()
-        control.controlSize = .small
-        control.target = self
-        control.action = action
-        control.setAccessibilityLabel(title)
-        control.setContentHuggingPriority(.required, for: .horizontal)
-        return control
+    private func toggle(_ title: String, _ action: Selector) -> ToggleSwitch {
+        ToggleSwitch(label: title, target: self, action: action)
     }
 
-    private func toggleRow(_ title: String, note: String = "", _ action: Selector) -> (SettingsRow, NSSwitch) {
+    /// Buttons at the right edge share a minimum width, so they line up from page to page.
+    private func wide(_ button: PillButton) -> PillButton {
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
+        return button
+    }
+
+    private func toggleRow(_ title: String, note: String = "", _ action: Selector) -> (SettingsRow, ToggleSwitch) {
         let control = toggle(title, action)
         return (SettingsRow(title: title, note: note, control: control), control)
     }
@@ -281,9 +283,34 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     // MARK: General page
 
     private func buildGeneralPage() {
+        let release = PillButton(title: L("更新内容", "What’s New"), style: .quiet, target: self, action: #selector(openReleasePage(_:)))
+        // Same place, two looks: blue only while there is an update to download or install.
+        let update = wide(PillButton(title: "", style: .secondary, target: self, action: #selector(updateTapped(_:))))
+        let install = wide(PillButton(title: "", style: .primary, target: self, action: #selector(updateTapped(_:))))
+        let header = SettingsHeader(icon: NSApp.applicationIconImage, title: AppIdentity.displayName, detail: AppIdentity.version,
+                                    controls: [release, update, install])
+        addToPage(header)
+        (generalHeader, updateButton, installButton, releaseButton) = (header, update, install, release)
+
         let banner = ShortcutWarningBanner(frame: .zero)
         shortcutWarning = banner
         addToPage(banner)
+
+        let showTitle = L("显示 Clipora", "Show Clipora")
+        let recorder = KeycapButton(label: showTitle, target: self, action: #selector(recorderTapped(_:)))
+        let show = SettingsRow(title: showTitle, note: Self.recorderNote, control: recorder)
+        recorderRow = show
+        recorderButton = recorder
+
+        let direct = toggleRow(L("直接粘贴", "Direct Paste"),
+                               note: L("双击卡片或按回车，粘贴到刚才的应用", "Double-click or press Return to paste into the previous app"),
+                               #selector(directPasteToggled(_:)))
+        let permissionAction = wide(PillButton(title: "", style: .primary, target: self, action: #selector(requestAccessibility(_:))))
+        permissionButton = permissionAction
+        let permission = SettingsRow(title: L("直接粘贴需要授权", "Direct Paste needs permission"), note: " ",
+                                     control: permissionAction)
+        let plain = toggleRow(L("始终粘贴为纯文本", "Always paste as plain text"), #selector(alwaysPlainToggled(_:)))
+        addToPage(SettingsCard([show, direct.0, permission, plain.0]))
 
         let prefs = app?.preferences ?? Preferences()
         let system = L("跟随系统", "System")
@@ -300,49 +327,20 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
             SettingsRow(title: appearanceTitle, control: appearance)
         ]))
 
-        let showTitle = L("显示 Clipora", "Show Clipora")
-        let recorder = PillButton(title: "", style: .secondary, target: self, action: #selector(recorderTapped(_:)))
-        recorder.widthAnchor.constraint(equalToConstant: 130).isActive = true
-        recorder.setAccessibilityLabel(showTitle)
-        let show = SettingsRow(title: showTitle, note: Self.recorderNote, control: recorder)
-        recorderRow = show
-        recorderButton = recorder
-
-        let direct = toggleRow(L("直接粘贴", "Direct Paste"),
-                               note: L("双击卡片或按回车，粘贴到刚才的应用", "Double-click or press Return to paste into the previous app"),
-                               #selector(directPasteToggled(_:)))
-        let permissionAction = PillButton(title: "", style: .secondary, target: self, action: #selector(requestAccessibility(_:)))
-        permissionButton = permissionAction
-        let permission = SettingsRow(title: L("直接粘贴需要授权", "Direct Paste needs permission"), note: " ",
-                                     control: permissionAction)
-        let plain = toggleRow(L("始终粘贴为纯文本", "Always paste as plain text"), #selector(alwaysPlainToggled(_:)))
-        addToPage(SettingsCard([show, direct.0, permission, plain.0]))
-
         let launch = toggleRow(L("登录时启动", "Open at login"), #selector(launchAtLoginToggled(_:)))
         let menuBar = toggleRow(L("显示菜单栏图标", "Show menu bar icon"),
                                 note: L("隐藏后，重新打开 Clipora 可进入设置", "When hidden, reopen Clipora to get here"),
                                 #selector(menuBarToggled(_:)))
-        addToPage(SettingsCard([launch.0, menuBar.0]))
-
-        let release = PillButton(title: L("更新内容", "What’s New"), style: .blueText, target: self, action: #selector(openReleasePage(_:)))
-        let update = PillButton(title: "", style: .secondary, target: self, action: #selector(updateTapped(_:)))
-        let automaticTitle = L("自动更新", "Auto-update")
-        let automatic = toggle(automaticTitle, #selector(autoUpdateToggled(_:)))
-        let automaticLabel = makeLabel(automaticTitle, font: Fonts.system(12), color: Palette.textSecondary)
-        for view in [automatic, automaticLabel] {
-            view.toolTip = L("在后台下载，空闲时重新启动 Clipora 完成安装", "Download in the background, then restart Clipora when idle")
-        }
-        let controls = NSStackView(views: [release, update, automaticLabel, automatic])
-        controls.setCustomSpacing(16, after: update)
-        let version = SettingsRow(title: "Clipora \(AppIdentity.version)", note: " ", control: controls)
-        addToPage(SettingsCard([version]))
-        (updateRow, updateButton, releaseButton, autoUpdateSwitch) = (version, update, release, automatic)
+        let automatic = toggleRow(L("自动更新", "Auto-update"), #selector(autoUpdateToggled(_:)))
+        automatic.0.toolTip = L("在后台下载，空闲时重新启动 Clipora 完成安装", "Download in the background, then restart Clipora when idle")
+        addToPage(SettingsCard([launch.0, menuBar.0, automatic.0]))
 
         directPasteSwitch = direct.1
         permissionRow = permission
         alwaysPlainSwitch = plain.1
         (launchRow, launchSwitch) = launch
         menuBarSwitch = menuBar.1
+        autoUpdateSwitch = automatic.1
     }
 
     @objc private func changeLanguage(_ sender: SegmentedPicker) {
@@ -373,6 +371,10 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     // MARK: Privacy page
 
     private func buildPrivacyPage() {
+        let header = SettingsHeader(title: L("内容只保存在这台 Mac 上", "Everything stays on this Mac"))
+        privacyHeader = header
+        addToPage(header)
+
         let passwords = toggleRow(L("忽略密码和敏感内容", "Ignore passwords and sensitive content"),
                                   note: L("自动识别，可能有遗漏", "Detected automatically; some may be missed"),
                                   #selector(ignorePasswordsToggled(_:)))
@@ -383,18 +385,17 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         ignoreAutoGenSwitch = generated.1
         addToPage(SettingsCard([passwords.0, generated.0]))
 
-        let add = PillButton(title: L("添加应用…", "Add App…"), style: .secondary, target: self, action: #selector(toggleExcludePicker(_:)))
-        addExcludeButton = add
+        let add = wide(PillButton(title: L("添加应用…", "Add App…"), style: .secondary, target: self, action: #selector(toggleExcludePicker(_:))))
+        let excluded = SettingsRow(title: L("不记录这些应用", "Ignored apps"), control: add)
+        excludeRow = excluded
         let list = Self.listScrollView()
         excludeList = list
-        excludeListHeight = list.heightAnchor.constraint(equalToConstant: 44)
+        excludeListHeight = list.heightAnchor.constraint(equalToConstant: Self.appRowHeight)
         excludeListHeight?.isActive = true
-        addToPage(SettingsCard([
-            SettingsRow(title: L("不记录这些应用", "Ignored apps"), control: add),
-            list
-        ]))
-        addToPage(SettingsPage.footnote(L("所有内容只保存在这台 Mac 上。", "Everything stays on this Mac.")))
+        addToPage(SettingsCard([excluded, list]))
     }
+
+    private static let appRowHeight: CGFloat = 40
 
     static func listScrollView() -> NSScrollView {
         let scroll = NSScrollView()
@@ -454,18 +455,31 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     }
 
     @MainActor func refreshUpdateUI() {
-        guard let updater = app?.updater, currentTab == .general, let updateRow, let updateButton else { return }
+        guard let updater = app?.updater, currentTab == .general, let generalHeader, let updateButton, let installButton else { return }
         let (text, action) = updater.status
-        var failed = false
-        if case .failed = updater.state { failed = true }
-        updateRow.setNote(text, color: failed ? Palette.warnOrange : Palette.textSecondary)
-        updateButton.isHidden = action == nil
+        let dot: NSColor, busy: String?
+        switch updater.state {
+        case .upToDate: (dot, busy) = (Palette.good, nil)
+        case .available, .ready: (dot, busy) = (Palette.blue, nil)
+        case .failed: (dot, busy) = (Palette.attention, nil)
+        case .idle: (dot, busy) = (Palette.inactive, nil)
+        case .checking: (dot, busy) = (Palette.inactive, L("检查中…", "Checking…"))
+        case .downloading: (dot, busy) = (Palette.blue, L("下载中…", "Downloading…"))
+        case .verifying: (dot, busy) = (Palette.blue, L("校验中…", "Verifying…"))
+        case .relaunching: (dot, busy) = (Palette.blue, L("重启中…", "Restarting…"))
+        }
+        generalHeader.setStatus(text, dot: dot)
+        let installs = action == .download || action == .restart
+        installButton.isHidden = !installs
+        // While it works the button stays in place, grey. Local builds have nothing to check.
+        updateButton.isHidden = installs || !updater.enabled
+        updateButton.isEnabled = action != nil
         switch action {
         case .check: updateButton.title = L("检查更新", "Check Now")
-        case .download: updateButton.title = L("下载更新", "Download")
-        case .restart: updateButton.title = L("重启并更新", "Restart")
+        case .download: installButton.title = L("下载更新", "Download")
+        case .restart: installButton.title = L("重启并更新", "Restart")
         case .retry: updateButton.title = L("重试", "Try Again")
-        case nil: break
+        case nil: updateButton.title = busy ?? ""
         }
         releaseButton?.isHidden = updater.latest?.page == nil
         autoUpdateSwitch?.state = app?.preferences.autoUpdate == true ? .on : .off
@@ -493,8 +507,8 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         permissionButton?.title = restart ? L("重新启动", "Restart") : L("打开系统设置", "Open System Settings")
         row.setNote(restart
             ? L("已授权，重新启动 Clipora 后生效", "Permission granted. Restart Clipora to finish.")
-            : L("在「隐私与安全性 › \(SystemPasteAutomation.permissionPaneName)」中打开 Clipora，没有就点「+」添加。\n更新后失效的话，先移除再重新添加。授权前可按 ⌘V 粘贴。",
-                "Turn on Clipora in Privacy & Security › \(SystemPasteAutomation.permissionPaneName), or click + to add it.\nIf it stops working after an update, remove it and add it again. Until then, paste with ⌘V."), color: Palette.warnOrange)
+            : L("在「隐私与安全性 › \(SystemPasteAutomation.permissionPaneName)」中打开 Clipora。\n没有就点「+」添加；更新后失效的话，先移除再重新添加。\n授权前可按 ⌘V 粘贴。",
+                "Turn on Clipora in Privacy & Security › \(SystemPasteAutomation.permissionPaneName), or click + to add it.\nIf it stops working after an update, remove it and add it again. Until then, paste with ⌘V."), dot: Palette.attention)
         finalizePageLayout()
     }
 
@@ -504,9 +518,9 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         launchSwitch?.state = status == .enabled ? .on : .off
         switch status {
         case .requiresApproval:
-            launchRow?.setNote(L("请在「系统设置 › 通用 › 登录项与扩展」中允许", "Allow it in System Settings → General → Login Items"), color: Palette.warnOrange)
+            launchRow?.setNote(L("请在「系统设置 › 通用 › 登录项与扩展」中允许", "Allow it in System Settings → General → Login Items"), dot: Palette.attention)
         case .notFound:
-            launchRow?.setNote(L("请先把 Clipora 移到「应用程序」文件夹", "Move Clipora to Applications first"), color: Palette.warnOrange)
+            launchRow?.setNote(L("请先把 Clipora 移到「应用程序」文件夹", "Move Clipora to Applications first"), dot: Palette.attention)
         case .enabled, .notRegistered:
             launchRow?.setNote("")
         }
@@ -516,7 +530,10 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     func refreshShortcut() {
         guard let app else { return }
         refreshShortcutWarning()
-        if !isRecording { recorderButton?.title = app.preferences.activation.displayLabel }
+        if !isRecording {
+            let combo = app.preferences.activation
+            recorderButton?.show(keys: combo.modifierSymbols.map(String.init) + [combo.keyLabel])
+         }
     }
 
     private func refreshShortcutWarning() {
@@ -535,7 +552,22 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         ignorePasswordsSwitch?.state = app.preferences.ignorePasswords ? .on : .off
         ignoreAutoGenSwitch?.state = app.preferences.ignoreAutoGenerated ? .on : .off
         rebuildExcludeRows()
+        refreshPrivacySummary(app.preferences)
         if appPicker?.isShown == true { rebuildPickerRows() }
+    }
+
+    /// What is left out right now, in one sentence.
+    func refreshPrivacySummary(_ prefs: Preferences) {
+        let apps = prefs.excludeApps.count
+        let named = apps == 1 ? "1 app" : "\(apps) apps"
+        let text: String
+        switch (prefs.ignorePasswords, apps > 0) {
+        case (true, true): text = L("密码和 \(apps) 个应用的内容不会被记录", "Passwords and \(named) are not recorded")
+        case (true, false): text = L("识别到的密码不会被记录", "Detected passwords are not recorded")
+        case (false, true): text = L("\(apps) 个应用的内容不会被记录", "\(named) \(apps == 1 ? "is" : "are") not recorded")
+        case (false, false): text = L("所有复制的内容都会记录", "Everything you copy is recorded")
+        }
+        privacyHeader?.setStatus(text, dot: prefs.ignorePasswords || apps > 0 ? Palette.good : Palette.inactive)
     }
 
     private func appIcon(bundleID: String?) -> NSImage {
@@ -548,14 +580,15 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     private func rebuildExcludeRows() {
         guard let app, let list = excludeList else { return }
         let rows = app.preferences.excludeApps.enumerated().map { index, excluded -> NSView in
-            let remove = PillButton(title: L("移除", "Remove"), style: .blueText, target: self, action: #selector(removeExcluded(_:)))
+            let remove = PillButton(title: L("移除", "Remove"), style: .quiet, target: self, action: #selector(removeExcluded(_:)))
             remove.tag = index
             return SettingsRow(title: excluded.displayName, icon: appIcon(bundleID: excluded.bundleID), control: remove)
         }
         Self.fill(list, with: rows)
         // Only an unusually long list scrolls, and only inside its own card.
-        excludeListHeight?.constant = CGFloat(min(rows.count, 6)) * 44
+        excludeListHeight?.constant = CGFloat(min(rows.count, 6)) * Self.appRowHeight
         list.isHidden = rows.isEmpty
+        excludeRow?.setNote(rows.isEmpty ? L("还没有添加，所有应用的内容都会记录", "None yet. Copies from every app are recorded.") : "")
     }
 
     func rebuildPickerRows() {
@@ -665,7 +698,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
 
     // MARK: General actions
 
-    @objc private func directPasteToggled(_ sender: NSSwitch) {
+    @objc private func directPasteToggled(_ sender: ToggleSwitch) {
         guard let app else { return }
         let enabled = sender.state == .on
         app.updatePreferences { $0.directPaste = enabled }
@@ -678,13 +711,13 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         app.refreshShelfState()
     }
 
-    @objc private func alwaysPlainToggled(_ sender: NSSwitch) {
+    @objc private func alwaysPlainToggled(_ sender: ToggleSwitch) {
         let enabled = sender.state == .on
         app?.updatePreferences { $0.alwaysPlainText = enabled }
         app?.refreshShelfState()
     }
 
-    @objc private func launchAtLoginToggled(_ sender: NSSwitch) {
+    @objc private func launchAtLoginToggled(_ sender: ToggleSwitch) {
         guard let app else { return }
         let want = sender.state == .on
         do {
@@ -706,13 +739,13 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         refreshLaunchUI()
     }
 
-    @objc private func menuBarToggled(_ sender: NSSwitch) {
+    @objc private func menuBarToggled(_ sender: ToggleSwitch) {
         let enabled = sender.state == .on
         app?.updatePreferences { $0.showMenuBarIcon = enabled }
         app?.applyMenuBarVisibility()
     }
 
-    @MainActor @objc private func autoUpdateToggled(_ sender: NSSwitch) {
+    @MainActor @objc private func autoUpdateToggled(_ sender: ToggleSwitch) {
         let enabled = sender.state == .on
         app?.updatePreferences { $0.autoUpdate = enabled }
         refreshUpdateUI()

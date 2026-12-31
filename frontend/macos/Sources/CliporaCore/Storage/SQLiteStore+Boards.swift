@@ -242,67 +242,60 @@ extension SQLiteStore {
     /// Delete inside a custom board = remove from that board only; history item and pins
     /// on other boards remain. Returns an undo snapshot, or nil when not a member of the board.
     public func removeItemFromBoard(itemID: String, boardID: String, now: Date = Date()) throws -> RemovedFromBoardSnapshot? {
+        try removeItemsFromBoard(itemIDs: [itemID], boardID: boardID, now: now).first
+    }
+
+    /// Remove several items from one custom board in one transaction. Non-members are skipped.
+    public func removeItemsFromBoard(itemIDs: [String], boardID: String, now: Date = Date()) throws -> [RemovedFromBoardSnapshot] {
         lock.lock(); defer { lock.unlock() }
         _ = try ensureOpenUnlocked()
         return try transactionUnlocked {
-            guard try itemExistsUnlocked(id: itemID) else { throw StoreError.itemNotFound(itemID) }
             guard let board = try boardUnlocked(id: boardID) else { throw StoreError.boardNotFound(boardID) }
             guard board.isCustom else { throw StoreError.systemBoardReadOnly }
             let handle = try ensureOpenUnlocked()
-            let member = try SQLiteStatement(db: handle, sql: "SELECT position FROM board_items WHERE board_id = ? AND item_id = ? LIMIT 1")
-            member.bindText(1, boardID)
-            member.bindText(2, itemID)
-            guard try member.step(db: handle) else { return nil }
-            let position = member.columnInt(0)
-            let prefs = try loadPreferencesUnlocked()
-            let wasSelected = prefs.selectedItemID == itemID
-            for sql in ["DELETE FROM pins WHERE item_id = ? AND board_id = ?", "DELETE FROM board_items WHERE item_id = ? AND board_id = ?"] {
-                let stmt = try SQLiteStatement(db: handle, sql: sql)
-                stmt.bindText(1, itemID)
-                stmt.bindText(2, boardID)
-                _ = try stmt.step(db: handle)
+            let selected = try loadPreferencesUnlocked().selectedItemID
+            return try itemIDs.compactMap { itemID in
+                guard try itemExistsUnlocked(id: itemID) else { throw StoreError.itemNotFound(itemID) }
+                let member = try SQLiteStatement(db: handle, sql: "SELECT position FROM board_items WHERE board_id = ? AND item_id = ? LIMIT 1")
+                member.bindText(1, boardID)
+                member.bindText(2, itemID)
+                guard try member.step(db: handle) else { return nil }
+                let position = member.columnInt(0)
+                for sql in ["DELETE FROM pins WHERE item_id = ? AND board_id = ?", "DELETE FROM board_items WHERE item_id = ? AND board_id = ?"] {
+                    let stmt = try SQLiteStatement(db: handle, sql: sql)
+                    stmt.bindText(1, itemID)
+                    stmt.bindText(2, boardID)
+                    _ = try stmt.step(db: handle)
+                }
+                return RemovedFromBoardSnapshot(itemID: itemID, boardID: boardID, position: position,
+                                                wasSelected: selected == itemID, removedAt: now)
             }
-            return RemovedFromBoardSnapshot(itemID: itemID, boardID: boardID, position: position, wasSelected: wasSelected, removedAt: now)
         }
     }
 
     /// Undo of "remove from custom board": restore pin + original position and selection.
     @discardableResult
     public func undoRemoveFromBoard(_ snapshot: RemovedFromBoardSnapshot) throws -> ClipItem {
+        guard let item = try undoRemoveFromBoard([snapshot]).first else { throw StoreError.itemNotFound(snapshot.itemID) }
+        return item
+    }
+
+    /// Restore items removed together, in one transaction.
+    @discardableResult
+    public func undoRemoveFromBoard(_ snapshots: [RemovedFromBoardSnapshot]) throws -> [ClipItem] {
         lock.lock(); defer { lock.unlock() }
         _ = try ensureOpenUnlocked()
         return try transactionUnlocked {
-            guard let item = try itemUnlocked(id: snapshot.itemID) else { throw StoreError.itemNotFound(snapshot.itemID) }
-            guard let board = try boardUnlocked(id: snapshot.boardID) else { throw StoreError.boardNotFound(snapshot.boardID) }
-            guard board.isCustom else { throw StoreError.systemBoardReadOnly }
-            let handle = try ensureOpenUnlocked()
-            let existsStmt = try SQLiteStatement(db: handle, sql: "SELECT position FROM board_items WHERE board_id = ? AND item_id = ? LIMIT 1")
-            existsStmt.bindText(1, snapshot.boardID)
-            existsStmt.bindText(2, snapshot.itemID)
-            if try existsStmt.step(db: handle) {
+            // Last position first: making room for a card then never moves the ones that belong before it.
+            for snapshot in snapshots.sorted(by: { $0.position > $1.position }) {
+                guard try itemExistsUnlocked(id: snapshot.itemID) else { throw StoreError.itemNotFound(snapshot.itemID) }
+                guard let board = try boardUnlocked(id: snapshot.boardID) else { throw StoreError.boardNotFound(snapshot.boardID) }
+                guard board.isCustom else { throw StoreError.systemBoardReadOnly }
+                try restorePinPlacementUnlocked(itemID: snapshot.itemID, placement: PinnedBoardPlacement(
+                    boardID: snapshot.boardID, position: snapshot.position, pinnedAt: snapshot.removedAt))
                 if snapshot.wasSelected { try setSelectedItemUnlocked(snapshot.itemID) }
-                return try itemUnlocked(id: snapshot.itemID) ?? item
             }
-            let countStmt = try SQLiteStatement(db: handle, sql: "SELECT COUNT(*) FROM board_items WHERE board_id = ?")
-            countStmt.bindText(1, snapshot.boardID)
-            let count = try countStmt.step(db: handle) ? countStmt.columnInt(0) : 0
-            let position = min(max(0, snapshot.position), count)
-            let shift = try SQLiteStatement(db: handle, sql: "UPDATE board_items SET position = position + 1 WHERE board_id = ? AND position >= ?")
-            shift.bindText(1, snapshot.boardID)
-            shift.bindInt(2, position)
-            _ = try shift.step(db: handle)
-            let pinStmt = try SQLiteStatement(db: handle, sql: "INSERT OR IGNORE INTO pins(item_id, board_id, pinned_at) VALUES(?, ?, ?)")
-            pinStmt.bindText(1, snapshot.itemID)
-            pinStmt.bindText(2, snapshot.boardID)
-            pinStmt.bindDouble(3, snapshot.removedAt.timeIntervalSince1970)
-            _ = try pinStmt.step(db: handle)
-            let member = try SQLiteStatement(db: handle, sql: "INSERT OR REPLACE INTO board_items(board_id, item_id, position) VALUES(?, ?, ?)")
-            member.bindText(1, snapshot.boardID)
-            member.bindText(2, snapshot.itemID)
-            member.bindInt(3, position)
-            _ = try member.step(db: handle)
-            if snapshot.wasSelected { try setSelectedItemUnlocked(snapshot.itemID) }
-            return try itemUnlocked(id: snapshot.itemID) ?? item
+            return try snapshots.compactMap { try itemUnlocked(id: $0.itemID) }
         }
     }
 

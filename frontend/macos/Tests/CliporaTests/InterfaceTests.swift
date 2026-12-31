@@ -45,7 +45,7 @@ struct InterfaceTests {
             try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
                                           context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: key))
         }
-        #expect(PrefsTab.allCases.map(\.title) == ["通用", "历史记录", "隐私"])
+        #expect(PrefsTab.allCases.map(\.title) == ["通用", "隐私", "历史记录"])
         let recorder = try #require(views(NSButton.self, in: root).first { $0.accessibilityLabel() == "显示 Clipora" })
         #expect(recorder.title == "⌘P")
         // An invalid key keeps recording and the saved shortcut; Esc cancels.
@@ -117,7 +117,74 @@ struct InterfaceTests {
         shelf.reloadData(preferredSelection: nil, persist: false, resetScroll: true)
         #expect(shelf.tabViews.count == 5)
         #expect(abs(try group(width: 1728).midX - 864) < 1)
-        #expect(try group(width: 800).maxX <= shelf.searchBox.frame.minX)
+        let narrow = try group(width: 800)
+        #expect(shelf.searchBox.frame.maxX <= narrow.minX && narrow.maxX <= 800)
+    }
+
+    @Test func searchBoxOpensForTypingAndClosesAgain() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.toast.hide()
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        for text in ["alpha", "beta"] {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data(text.utf8)])
+            _ = try app.store.save(try #require(ClipParser.parse(snapshot: snap, source: .unknown)))
+        }
+        for n in 0..<5 { _ = try app.store.createBoard(name: "Pinboard \(n)") }
+        let shelf = app.shelfController.shelfView, box = shelf.searchBox
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], held: Bool = false) throws -> Bool {
+            app.shelfController.handleShelfKey(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: held, keyCode: code)))
+        }
+        func type(_ text: String) {
+            box.textField.stringValue = text
+            box.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: box.textField))
+        }
+        // It grows to the left; the tabs stay where they are, and it stays on the shelf.
+        for width in [900, 1440, 2000] as [CGFloat] {
+            shelf.frame = NSRect(x: 0, y: 0, width: width, height: 318)
+            shelf.prepareForShow()
+            shelf.layoutSubtreeIfNeeded()
+            func tabStart() throws -> CGFloat {
+                let tab = try #require(shelf.tabViews.first)
+                return tab.convert(tab.bounds, to: shelf).minX
+            }
+            let closed = box.frame, start = try tabStart()
+            #expect(!box.isExpanded && box.filterButton.isHidden && closed.width < 100 && closed.maxX < start)
+            #expect(try press(3, .command))
+            #expect(box.isExpanded && !box.filterButton.isHidden && box.frame.width >= 160)
+            #expect(box.frame.maxX == closed.maxX && box.frame.minX >= 20)
+            shelf.layoutSubtreeIfNeeded()
+            #expect(try tabStart() == start)
+            box.collapse()
+            #expect(box.frame == closed)
+        }
+
+        // Typing opens it. Esc clears the text first, then closes the box.
+        type("alp")
+        #expect(box.isExpanded && shelf.visibleItems.map(\.plainText) == ["alpha"])
+        #expect(try press(53))
+        #expect(box.isExpanded && shelf.query.isEmpty && shelf.visibleItems.count == 2)
+        #expect(try press(53))
+        #expect(!box.isExpanded)
+
+        // Deleting the text with a held ⌫ never goes on to delete cards.
+        type("a")
+        type("")
+        #expect(try press(51, held: true))
+        #expect(box.isExpanded)
+        #expect(try press(51))
+        #expect(!box.isExpanded && shelf.visibleItems.count == 2)
+        #expect(try press(51))
+        #expect(shelf.visibleItems.count == 1)
+
+        // Closed, it still names the kind the shelf is filtered by.
+        shelf.filter(by: .text)
+        #expect(!box.isExpanded && !box.filterButton.isHidden)
     }
 
     @Test func settingsPagesFitWithoutScrolling() throws {
@@ -147,14 +214,13 @@ struct InterfaceTests {
 
         panel.switchTab(.general)
         root.layoutSubtreeIfNeeded()
-        // Language and Appearance line up column by column; the version and its switch share one row.
+        // Language and Appearance line up column by column; the version is at the top, next to the name.
         let pickers = views(SegmentedPicker.self, in: root).map { picker in views(NSButton.self, in: picker).map { $0.convert($0.bounds, to: root).minX } }
         #expect(pickers.count == 2 && pickers[0] == pickers[1])
-        let automatic = try #require(views(NSSwitch.self, in: root).first { $0.accessibilityLabel() == "Auto-update" })
-        let version = try #require(views(NSTextField.self, in: root).first { $0.stringValue == "Clipora \(AppIdentity.version)" })
-        let row = try #require(views(SettingsRow.self, in: root).first { version.isDescendant(of: $0) })
-        #expect(automatic.isDescendant(of: row))
-        let plain = try #require(views(NSSwitch.self, in: root).first { $0.accessibilityLabel() == "Always paste as plain text" })
+        let header = try #require(views(SettingsHeader.self, in: root).first)
+        #expect(views(NSTextField.self, in: header).contains { $0.stringValue == AppIdentity.version })
+        #expect(views(ToggleSwitch.self, in: root).contains { $0.accessibilityLabel() == "Auto-update" })
+        let plain = try #require(views(ToggleSwitch.self, in: root).first { $0.accessibilityLabel() == "Always paste as plain text" })
         let before = app.preferences.alwaysPlainText
         plain.performClick(nil)
         #expect(app.preferences.alwaysPlainText == !before)
@@ -314,6 +380,120 @@ extension InterfaceTests {
         #expect(app.preferences.lastBoardID == Board.systemID)
         #expect(shelf.selectedID == ids[0])
         #expect(shelf.railScroll.contentView.bounds.minX == 0)
+    }
+
+    @Test func selectingAndDeletingSeveralCards() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        app.services = LiveSystemServices(pasteboard: NSPasteboard(name: .init("local.clipora.test.\(UUID())")))
+        defer {
+            app.toast.hide()
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        var ids: [String] = []  // Newest first, as shown.
+        for n in (0..<8).reversed() {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data("card \(n)".utf8)])
+            let captured = try #require(ClipParser.parse(snapshot: snap, source: .unknown))
+            ids.insert(try app.store.save(captured).item.id, at: 0)
+        }
+        let controller = app.shelfController
+        let shelf = controller.shelfView
+        shelf.frame = NSRect(x: 0, y: 0, width: 2200, height: 318)
+        shelf.layoutSubtreeIfNeeded()
+        shelf.prepareForShow()
+        func click(_ index: Int, _ flags: NSEvent.ModifierFlags = []) throws {
+            let card = try #require(shelf.railView.cardView(for: ids[index]))
+            shelf.cardMouseDown(card, event: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: controller.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        func press(_ key: UInt16) throws -> Bool {
+            controller.handleShelfKey(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: key)))
+        }
+        func highlighted() -> [Int] { ids.indices.filter { shelf.railView.cardView(for: ids[$0])?.isSelectedCard == true } }
+        func deleteButton() -> PillButton? {
+            views(PillButton.self, in: shelf).first { $0.title.contains("3") && !$0.isHiddenOrHasHiddenAncestor }
+        }
+
+        // ⌘-click adds and removes single cards; the last one always stays.
+        try click(1)
+        try click(1, .command)
+        #expect(highlighted() == [1] && !shelf.isMultiSelecting)
+        try click(3, .command)
+        try click(5, .command)
+        #expect(highlighted() == [1, 3, 5] && deleteButton() != nil)
+        try click(3, .command)
+        #expect(highlighted() == [1, 5])
+
+        // ⇧-click selects a range from the last clicked card, in either direction.
+        try click(4)
+        #expect(highlighted() == [4] && deleteButton() == nil)
+        try click(6, .shift)
+        #expect(highlighted() == [4, 5, 6])
+        try click(2, .shift)
+        #expect(highlighted() == [2, 3, 4])
+
+        // Something copied meanwhile doesn't disturb the selection. Return does nothing, Esc keeps one card.
+        shelf.reloadData(preferredSelection: shelf.selectedID)
+        #expect(highlighted() == [2, 3, 4])
+        #expect(try press(36) && shelf.isMultiSelecting)
+        #expect(try press(53))
+        #expect(highlighted() == [4] && !shelf.isMultiSelecting)
+
+        // One press deletes them all and one undo brings them back.
+        try click(2, .shift)
+        #expect(try press(51))
+        #expect(shelf.visibleItems.map(\.id) == [0, 1, 5, 6, 7].map { ids[$0] })
+        #expect(shelf.selectedID == ids[5] && !shelf.isMultiSelecting)
+        app.performUndo()
+        #expect(shelf.visibleItems.map(\.id) == ids)
+
+        // On a pinboard the cards only leave the board.
+        let board = try app.store.createBoard(name: "Often", colorHex: BoardColors.palette[0].hex)
+        for id in ids { _ = try app.store.pin(itemID: id, toBoard: board.id) }
+        shelf.reloadData()
+        shelf.applyBoard(board.id)
+        try click(1)
+        try click(4, .command)
+        try click(6, .command)
+        try #require(deleteButton()).performClick(nil)
+        #expect(shelf.visibleItems.map(\.id) == [0, 2, 3, 5, 7].map { ids[$0] })
+        #expect(try app.store.itemCount() == 8)
+        app.performUndo()
+        #expect(shelf.visibleItems.map(\.id) == ids)
+
+        // Switching boards or searching starts over.
+        try click(0)
+        try click(1, .command)
+        shelf.applyBoard(Board.systemID)
+        #expect(!shelf.isMultiSelecting)
+    }
+
+    @Test func hintsShareTheTopRowWithoutTouchingTheTabs() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let shelf = app.shelfController.shelfView
+        for count in 0..<9 {
+            if count > 0 { _ = try app.store.createBoard(name: "Pinboard \(count)") }
+            for width in [1024, 1440, 2000] as [CGFloat] {
+                shelf.frame = NSRect(x: 0, y: 0, width: width, height: 318)
+                shelf.reloadData()
+                let plus = try #require(views(NSButton.self, in: shelf).first { $0.title == "+" })
+                let hints = shelf.hintsView.convert(shelf.hintsView.bounds, to: shelf)
+                #expect(hints.width == 0 || hints.minX > plus.convert(plus.bounds, to: shelf).maxX)
+                #expect(hints.width == 0 || hints.maxX <= width - 20)
+                let button = try #require(views(PillButton.self, in: shelf.topBar).first { !$0.isHidden } ?? views(PillButton.self, in: shelf.topBar).first)
+                if !button.isHidden { #expect(hints.width == 0 || hints.maxX <= button.convert(button.bounds, to: shelf).minX) }
+            }
+        }
+        #expect(shelf.railScroll.frame.maxY == shelf.bounds.height - 8)
     }
 
     @Test func menusOpenUpwardsWhenThereIsNoRoomBelow() {

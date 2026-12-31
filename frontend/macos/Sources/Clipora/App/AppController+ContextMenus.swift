@@ -119,6 +119,21 @@ extension CliporaAppController {
         return menu
     }
 
+    /// Menu for several selected cards.
+    func makeSelectionMenu(count: Int) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let delete = NSMenuItem(title: L("删除 \(count) 项", "Delete \(count) Items"), action: #selector(menuDeleteSelection(_:)), keyEquivalent: "\u{8}")
+        delete.keyEquivalentModifierMask = []
+        delete.target = self
+        menu.addItem(delete)
+        return menu
+    }
+
+    @objc private func menuDeleteSelection(_ sender: NSMenuItem) {
+        deleteItems(shelfController.shelfView.selectedItems)
+    }
+
     func showCardContextMenu(for item: ClipItem, at screenPoint: NSPoint) {
         let menu = makeCardMenu(for: item)
         runMenu(menu, at: screenPoint, restoreFocus: true)

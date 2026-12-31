@@ -15,7 +15,15 @@ extension ShelfView {
     func cardMouseDown(_ card: CardView, event: NSEvent) {
         guard let app, let item = card.item else { return }
         if ProcessInfo.processInfo.systemUptime < suppressClicksUntil { return }
+        searchBox.collapse()
         searchBox.focus()
+        let flags = event.modifierFlags.intersection([.command, .shift])
+        if !flags.isEmpty {
+            lastClickedID = nil
+            dragState = nil
+            if flags.contains(.shift) { extendSelection(to: item.id) } else { toggleSelection(item.id) }
+            return
+        }
         // AppKit counts clicks across adjacent cards. Only a pair on the same
         // card during this invocation commits a paste. A single click only selects.
         let activate = event.clickCount == 2 && lastClickedID == item.id
@@ -113,8 +121,12 @@ extension ShelfView {
 
     func cardRightMouseDown(_ card: CardView, event: NSEvent) {
         guard let app, let item = card.item, let window = self.window else { return }
-        selectItem(item.id, scroll: false)
         let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
+        if multiSelection.contains(item.id) {
+            app.runMenu(app.makeSelectionMenu(count: multiSelection.count), at: screenPoint, restoreFocus: true)
+            return
+        }
+        selectItem(item.id, scroll: false)
         app.showCardContextMenu(for: item, at: screenPoint)
     }
 }

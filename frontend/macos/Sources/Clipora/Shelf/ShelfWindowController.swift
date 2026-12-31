@@ -165,7 +165,7 @@ final class ShelfWindowController {
         app.handleUIOpenRetention()
         let screen = ScreenFinder.currentScreen(services: app.services)
         let frame = screen?.frame ?? NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let height = min(340, max(250, frame.height * 0.4))
+        let height = min(318, max(228, frame.height * 0.4 - 22))
         let rect = NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
         let wasShown = isShown
         panel.setFrame(rect, display: true)
@@ -295,6 +295,22 @@ final class ShelfWindowController {
             return true
         }
 
+        // With several cards selected only deleting makes sense; Esc or an arrow key goes back to one card.
+        if shelfView.isMultiSelecting {
+            if code == 51 || code == 117, flags.isEmpty {
+                app.deleteItems(shelfView.selectedItems)
+                return true
+            }
+            if code == 53, flags.isEmpty {
+                shelfView.clearMultiSelection()
+                return true
+            }
+            if [36, 76].contains(code) && flags.isEmpty || code == 49 && flags.isEmpty && shelfView.queryIsEmpty
+                || [8, 16].contains(code) && flags == [.meta] {
+                return true
+            }
+        }
+
         // Return / keypad Enter: paste
         if code == 36 || code == 76, flags.isEmpty {
             if let item = shelfView.selectedItem {
@@ -331,6 +347,12 @@ final class ShelfWindowController {
 
         // Backspace / Fn+Delete: delete selected card when query empty, else edit search
         if (code == 51 || code == 117), flags.isEmpty, shelfView.queryIsEmpty {
+            // In the open search box it looks like editing text, so it must not reach the cards,
+            // not even when the key is held down until the last character is gone.
+            if shelfView.searchBox.isExpanded {
+                if !event.isARepeat { shelfView.searchBox.collapse() }
+                return true
+            }
             if let item = shelfView.selectedItem {
                 app.deleteItem(item)
             }
@@ -364,10 +386,19 @@ final class ShelfWindowController {
             return false
         }
 
-        // Esc: clear the query and filter first, otherwise hide shelf
+        // ⌘F opens the search box. Typing does too, so this is only for whoever looks for it.
+        if code == 3, flags == [.meta] {
+            shelfView.searchBox.expand()
+            shelfView.focusSearch()
+            return true
+        }
+
+        // Esc: clear the query and filter, then close the search box, then the shelf.
         if code == 53, flags.isEmpty {
             if !shelfView.query.isEmpty || shelfView.kindFilter != nil {
                 shelfView.clearQueryAndFocus()
+            } else if shelfView.searchBox.isExpanded {
+                shelfView.searchBox.collapse()
             } else {
                 hide(reactivate: true)
             }

@@ -17,7 +17,6 @@ final class HintsView: NSView {
     private let keyGap: CGFloat = 3
     private let textGap: CGFloat = 4
     private let segmentGap: CGFloat = 14
-    private let sidePadding: CGFloat = 18
 
     private func keySize(_ key: String) -> NSSize {
         let w = ceil((key as NSString).size(withAttributes: [.font: keyFont]).width)
@@ -47,13 +46,12 @@ final class HintsView: NSView {
             let sum = list.reduce(CGFloat(0)) { $0 + width(of: $1) }
             return sum + CGFloat(max(0, list.count - 1)) * segmentGap
         }
-        let maxWidth = bounds.width - sidePadding * 2
-        // Flags (orange) and the drag hint stay; hide trailing standard hints on narrow screens.
-        while visible.count > 2 && totalWidth(visible) > maxWidth {
+        // Only whole hints are shown; the last ones go first when pinboard tabs take the room.
+        while !visible.isEmpty && totalWidth(visible) > bounds.width {
             visible.removeLast()
         }
-        let total = totalWidth(visible)
-        var x = max(sidePadding, (bounds.width - total) / 2)
+        // Right aligned.
+        var x = bounds.width - totalWidth(visible)
         let y: CGFloat = (bounds.height - 18) / 2
 
         for (idx, segment) in visible.enumerated() {

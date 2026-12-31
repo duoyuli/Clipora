@@ -46,6 +46,16 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, NSMenuDelegat
         return updater
     }()
 
+    /// This app's executable, which reads the text in images. Only set in the real app: a test
+    /// program would start itself over and over.
+    var imageTextHelper: URL?
+    private lazy var imageText: ImageTextIndexer? = imageTextHelper.map { helper in
+        ImageTextIndexer(store: store, helper: helper, onUpdate: { [weak self] in
+            guard let self, self.shelfController.isShown, self.shelfController.shelfView.isFiltering else { return }
+            self.shelfController.shelfView.reloadData(preferredSelection: self.shelfController.shelfView.selectedID)
+        })
+    }
+
     // MARK: UI controllers
 
     let toast = ToastController()
@@ -70,8 +80,8 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, NSMenuDelegat
 
     // Undo state (in memory only)
     enum UndoAction {
-        case deleted(DeletedItemSnapshot)
-        case removed(RemovedFromBoardSnapshot)
+        case deleted([DeletedItemSnapshot])
+        case removed([RemovedFromBoardSnapshot])
     }
     var undoAction: UndoAction?
     var undoTimer: Timer?
@@ -147,6 +157,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, NSMenuDelegat
         }
 
         updater.start()
+        imageText?.start()
 
         let itemCount = (try? store.itemCount()) ?? 0
         NSLog("Clipora launched. dataDir=%@ items=%d openShelf=%d openPrefs=%d",
@@ -194,14 +205,15 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, NSMenuDelegat
             return
         }
         MainActor.assumeIsolated { updater.stop() }
+        imageText?.stop()
         services.clipboard.stop()
         cancelPendingPaste()
         services.automation.stopTracking()
         services.hotkeys.unregister()
         undoTimer?.invalidate()
         undoTimer = nil
-        if case .deleted(let snapshot)? = undoAction {
-            try? store.finalizeDelete(snapshot)
+        if case .deleted(let snapshots)? = undoAction {
+            for snapshot in snapshots { try? store.finalizeDelete(snapshot) }
         }
         undoAction = nil
         toast.hide()

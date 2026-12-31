@@ -141,8 +141,8 @@ func findButton(_ root: NSView, _ title: String) -> PillButton? {
     return nil
 }
 
-func findCheckbox(_ root: NSView, _ title: String) -> NSSwitch? {
-    if let control = root as? NSSwitch, control.accessibilityLabel() == title { return control }
+func findCheckbox(_ root: NSView, _ title: String) -> ToggleSwitch? {
+    if let control = root as? ToggleSwitch, control.accessibilityLabel() == title { return control }
     for sub in root.subviews {
         if let found = findCheckbox(sub, title) { return found }
     }
@@ -464,8 +464,8 @@ if mode == "overlimit" {
     spin(0.35)
     let warningRoot = app.preferencesController.window.contentView!
     let usagePinned = try app.store.diskUsage().totalBytes
-    let expectedWarning = "\(Preferences.formatBytes(usagePinned)) / 1 MB · 已超出上限，请调高上限或手动删除内容"
-    check(allStrings(in: warningRoot).contains(expectedWarning), "overlimit: preferences shows the red over-limit warning line")
+    let warningTexts = allStrings(in: warningRoot)
+    check(["\(Preferences.formatBytes(usagePinned))", "/ 1 MB", "已超出上限，请调高上限或手动删除内容"].allSatisfy(warningTexts.contains), "overlimit: preferences shows the usage and the over-limit warning")
     snapshot(warningRoot, "prefs-retention-warning")
     app.preferencesController.closeSilently()
 
@@ -920,6 +920,7 @@ setQuery("B")
 check(sv.query == "B" && sv.visibleItems.count >= 1, "query B yields matching cards")
 check(sc.handleShelfKey(keyEvent(53)), "Esc handled while searching")
 check(sv.query.isEmpty && sv.visibleItems.count == 5, "Esc with a query clears the query first (shelf stays)")
+check(sv.searchBox.isExpanded && sc.handleShelfKey(keyEvent(53)) && !sv.searchBox.isExpanded, "the next Esc closes the search box (shelf stays)")
 sv.selectFirst(persist: false)
 
 // --------------------------------------------------------------------------------------------
@@ -1252,6 +1253,7 @@ sv.applyBoard(Board.systemID)
 sv.selectFirst(persist: false)
 let keyboardDeleteID = sv.selectedID!
 let countBeforeKeyDelete = try app.store.itemCount()
+sv.searchBox.collapse()
 check(sc.handleShelfKey(keyEvent(51)), "Backspace handled when query is empty")
 check(try app.store.itemCount() == countBeforeKeyDelete - 1 && app.canUndo, "Backspace deletes selected card and arms undo")
 app.toast.hide()
@@ -1328,7 +1330,7 @@ if let testPasteboardName {
 // 11. Preferences: three pages, retention rules panel, preview/confirm, clear keeps pinned
 // --------------------------------------------------------------------------------------------
 print("--- preferences: three pages ---")
-checkEq(PrefsTab.allCases.map(\.title), ["通用", "历史记录", "隐私"], "exactly three preference tabs — no sync page")
+checkEq(PrefsTab.allCases.map(\.title), ["通用", "隐私", "历史记录"], "exactly three preference tabs — no sync page")
 check(!PrefsTab.allCases.contains(where: { $0.title.contains("同步") }), "no sync tab exists")
 
 app.preferencesController.show(tab: .general)
@@ -1383,7 +1385,7 @@ check(historyTexts.contains("保留时间") && historyTexts.contains("存储上�
 check(historyTexts.contains("清除历史…"), "history page has clear-history button")
 check(historyTexts.contains(where: { $0.contains("钉起的内容始终保留") }), "history page says pinned items are kept")
 let usageAtStart = try app.store.diskUsage().totalBytes
-check(historyTexts.contains("\(Preferences.formatBytes(usageAtStart)) / 2 GB · 共 5 条，钉起 3 条"), "history page status line shows live usage, total 5, pinned 3")
+check(["\(Preferences.formatBytes(usageAtStart))", "/ 2 GB", "共 5 条，钉起 3 条"].allSatisfy(historyTexts.contains), "history page shows live usage, total 5, pinned 3")
 check(!historyTexts.contains(where: { $0.contains("已超出上限") }), "no red over-limit warning while well under quota")
 guard let retentionPanel = app.preferencesController.retentionPanel else {
     check(false, "retention panel missing on history page")
@@ -1540,7 +1542,7 @@ check(app.toast.lastMessage?.hasPrefix("已应用保留规则：删除了 1 条�
 check(app.toast.lastDetail == "保留 30 天，磁盘上限 1 MB", "applied Toast detail keeps limits 保留 30 天，磁盘上限 1 MB")
 app.toast.hide()
 historyTexts = allStrings(in: historyRoot)
-check(historyTexts.contains(where: { $0.contains("\(Preferences.formatBytes(usageAfterQuota)) / 1 MB · 共 6 条，钉起 3 条") }), "status line refreshes after quota cleanup")
+check(["\(Preferences.formatBytes(usageAfterQuota))", "/ 1 MB", "共 6 条，钉起 3 条"].allSatisfy(historyTexts.contains), "status line refreshes after quota cleanup")
 
 // Raising quota back to 2 GB applies immediately with no confirmation.
 selectSegment(retentionPanel.quotaPicker, index: 1)
@@ -1600,7 +1602,7 @@ check(app.toast.lastMessage?.hasPrefix("已应用保留规则：删除了 2 条�
 check(app.toast.lastDetail == "保留 7 天，磁盘上限 2 GB", "days Toast detail keeps 保留 7 天，磁盘上限 2 GB")
 app.toast.hide()
 let usageAfterDays = try app.store.diskUsage().totalBytes
-check(allStrings(in: historyRoot).contains(where: { $0.contains("\(Preferences.formatBytes(usageAfterDays)) / 2 GB · 共 4 条，钉起 3 条") }), "status line refreshes after day expiry cleanup")
+check(["\(Preferences.formatBytes(usageAfterDays))", "/ 2 GB", "共 4 条，钉起 3 条"].allSatisfy(allStrings(in: historyRoot).contains), "status line refreshes after day expiry cleanup")
 
 // Raise days back to 30 via preset: nothing to delete, immediate apply + toast.
 selectSegment(retentionPanel.daysPicker, index: 1)
@@ -1641,7 +1643,7 @@ check(attachmentFiles(app).count == 1, "pinned image attachment remains after cl
 sv.reloadData(preferredSelection: nil, persist: false, resetScroll: true)
 check(sv.visibleItems.count == 3 && sv.visibleItems.allSatisfy(\.isPinned), "reloading the shelf after clear shows only the 3 pinned cards")
 historyTexts = allStrings(in: app.preferencesController.window.contentView!)
-check(historyTexts.contains("\(Preferences.formatBytes(usageAfterClear)) / 2 GB · 共 3 条，钉起 3 条"), "history status line refreshes after clear history")
+check(["\(Preferences.formatBytes(usageAfterClear))", "/ 2 GB", "共 3 条，钉起 3 条"].allSatisfy(historyTexts.contains), "history status line refreshes after clear history")
 clearButton!.performClick(nil)
 spin(0.15)
 check(!app.dialogController.isOpen, "clear with nothing left shows no confirmation dialog")

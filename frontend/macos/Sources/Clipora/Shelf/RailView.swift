@@ -35,6 +35,8 @@ final class RailView: NSView {
 
     private(set) var items: [ClipItem] = []
     private(set) var selectedID: String?
+    private var multiSelection: Set<String> = []
+    private func isSelected(_ id: String) -> Bool { id == selectedID || multiSelection.contains(id) }
     private var tokens: [String] = []
     weak var app: CliporaAppController?
     weak var shelf: ShelfView?
@@ -107,6 +109,7 @@ final class RailView: NSView {
 
     func setItems(_ newItems: [ClipItem],
                   selectedID: String?,
+                  multiSelection: Set<String> = [],
                   tokens: [String],
                   boards: [Board],
                   app: CliporaAppController,
@@ -117,13 +120,14 @@ final class RailView: NSView {
         indices = Dictionary(uniqueKeysWithValues: newItems.enumerated().map { ($0.element.id, $0.offset) })
         self.items = newItems
         self.selectedID = selectedID
+        self.multiSelection = multiSelection
         self.tokens = tokens
 
         // Cards whose content is unchanged keep their rendered face; only the rest are rebuilt.
         for (id, view) in visibleCards {
             if let index = indices[id], items[index] == view.item, view.tokens == tokens {
                 view.itemIndex = index
-                view.isSelectedCard = id == selectedID
+                view.isSelectedCard = isSelected(id)
                 view.frame = cardFrame(at: index)
             } else {
                 recycle(view, id: id)
@@ -139,12 +143,13 @@ final class RailView: NSView {
         updateVisibleCards()
     }
 
-    func updateSelection(_ newSelectedID: String?) {
-        guard selectedID != newSelectedID else { return }
+    func updateSelection(_ newSelectedID: String?, multiSelection newMultiSelection: Set<String> = []) {
+        guard selectedID != newSelectedID || multiSelection != newMultiSelection else { return }
         renderedRange = nil
         selectedID = newSelectedID
+        multiSelection = newMultiSelection
         for (id, view) in visibleCards {
-            view.isSelectedCard = (id == newSelectedID)
+            view.isSelectedCard = isSelected(id)
         }
     }
 
@@ -195,7 +200,7 @@ final class RailView: NSView {
             }
             visibleCards[item.id] = view
             if view.superview == nil { addSubview(view) }
-            view.configure(item: item, index: index, selected: item.id == selectedID, tokens: tokens, app: app)
+            view.configure(item: item, index: index, selected: isSelected(item.id), tokens: tokens, app: app)
         }
         for index in range { materialize(index) }
         if let selectedID, let selected = indices[selectedID], !range.contains(selected) { materialize(selected) }
