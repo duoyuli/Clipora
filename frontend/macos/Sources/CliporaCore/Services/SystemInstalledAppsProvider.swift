@@ -2,7 +2,7 @@
 //  SystemInstalledAppsProvider.swift
 //  CliporaCore
 //
-//  scans installed .app bundles for the exclude-app picker (E-17). Reads only each bundle's
+//  scans installed .app bundles for the exclude-app picker. Reads only each bundle's
 //  Contents/Info.plist (CFBundleDisplayName / CFBundleName / CFBundleIdentifier), filters out
 //  Clipora itself (io.github.duoyuli.clipora), de-duplicates by path and bundle id and sorts by
 //  localized name. `rootDirectories` is injectable so tests use synthetic temp-directory bundles.

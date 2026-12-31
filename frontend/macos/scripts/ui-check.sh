@@ -1,19 +1,19 @@
 #!/bin/bash
 source "$(dirname "${BASH_SOURCE[0]}")/vm/require-guest.sh" || exit 78
 #
-# scripts/ui-check.sh — repeatable offscreen UI acceptance harness for Clipora (T7).
+# scripts/ui-check.sh — repeatable offscreen UI acceptance harness for Clipora.
 #
 # What it does:
 #   - Copies Sources/CliporaCore + Sources/Clipora into .build/ui-harness/ (incremental
-#     SwiftPM cache), replaces main.swift with Tests/UIHarness/main.swift and relaxes two `private`
-#     declarations in the COPY only (product sources are never modified and carry no test hooks).
+#     SwiftPM cache), with Tests/UIHarness/main.swift in place of main.swift
+#     (product sources are never modified and carry no test hooks).
 #   - Seeds a 100% synthetic SQLite database in a fresh temp data dir (5 kinds, 1 pinboard with
 #     3 pinned cards), runs the view/logic harness, then runs an "empty" mode on a second fresh
 #     data dir (first-launch empty state).
 #   - Writes evidence PNGs into .build/evidence/native/ and fails non-zero on any failed assertion.
 #   - Isolation: temp data dirs only, uniquely named pasteboard via CLIPORA_TEST_PASTEBOARD
 #     (the harness's paste checks never touch NSPasteboard.general), general.changeCount
-#     snapshotted read-only before/after, real data dirs + legacy Paste snapshotted, no login
+#     snapshotted read-only before/after, real data dir snapshotted, no login
 #     items, no authorization prompts, no keyboard events sent to other apps, own processes only.
 #   - Repeatable: temp dirs removed on exit; evidence PNGs overwritten deterministically.
 #
@@ -24,12 +24,7 @@ EVIDENCE_DIR="$ROOT/.build/evidence/native"
 BUILD_DIR="$ROOT/.build/ui-harness"
 HELPER_SRC="$ROOT/scripts/e2e-helper.swift"
 OWN_PATTERN="Clipora.app/Contents/MacOS/Clipora"
-LEGACY_PATTERN="/Applications/Paste.app/Contents/MacOS/Paste"
-LEGACY_PLIST_REAL="$HOME/Library/Preferences/com.wiheads.paste.plist"
-LEGACY_CONTAINER="$HOME/Library/Containers/com.wiheads.paste"
-LEGACY_DATA_REAL="$HOME/Library/Application Support/Paste"
 REAL_APP_SUPPORT="$HOME/Library/Application Support/Clipora"
-HOME_APP_SUPPORT="$HOME/Library/Application Support/Clipora"
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/clipora-uicheck.XXXXXX")"
 SEED_DATA="$TMP_ROOT/seed-data"
@@ -81,26 +76,7 @@ snapshot_dir() {
         echo "ABSENT:$dir"
     fi
 }
-snapshot_real_dirs() {
-    snapshot_dir "$REAL_APP_SUPPORT"
-    if [ "$HOME_APP_SUPPORT" != "$REAL_APP_SUPPORT" ]; then
-        snapshot_dir "$HOME_APP_SUPPORT"
-    fi
-}
-legacy_snapshot() {
-    echo "pids=$(pgrep -f "$LEGACY_PATTERN" 2>/dev/null | sort | tr '\n' ' ' || true)"
-    local path
-    for path in "$LEGACY_PLIST_REAL" "$LEGACY_CONTAINER" "$LEGACY_DATA_REAL"; do
-        if [ -e "$path" ]; then
-            echo "$path|$(stat -f '%m' "$path" 2>/dev/null || echo '?')"
-        else
-            echo "$path|ABSENT"
-        fi
-    done
-}
-
-BEFORE_REAL="$(snapshot_real_dirs)"
-BEFORE_LEGACY="$(legacy_snapshot)"
+BEFORE_REAL="$(snapshot_dir "$REAL_APP_SUPPORT")"
 BEFORE_GENERAL="$("$HELPER" general-changecount)"
 echo "==> Isolation baseline: general.changeCount=$BEFORE_GENERAL"
 
@@ -153,8 +129,8 @@ echo ""
 echo "==> Evidence PNG check ($EVIDENCE_DIR)"
 REQUIRED_PNGS=(
     shelf-five-kinds.png shelf-search.png shelf-no-result.png shelf-board.png
-    shelf-empty-board.png shelf-conflict.png shelf-empty.png
-    prefs-general.png prefs-general-conflict.png prefs-privacy.png prefs-privacy-picker.png
+    shelf-empty-board.png shelf-shortcut-warning.png shelf-empty.png
+    prefs-general.png prefs-general-shortcut-warning.png prefs-privacy.png prefs-privacy-picker.png
     prefs-retention.png prefs-retention-custom.png
     prefs-retention-warning.png
     quicklook-text.png quicklook-link.png quicklook-image.png quicklook-richText.png quicklook-file.png
@@ -193,19 +169,11 @@ else
     fail "NSPasteboard.general.changeCount changed during UI harness ($BEFORE_GENERAL -> $AFTER_GENERAL)"
 fi
 
-AFTER_REAL="$(snapshot_real_dirs)"
+AFTER_REAL="$(snapshot_dir "$REAL_APP_SUPPORT")"
 if [ "$BEFORE_REAL" = "$AFTER_REAL" ]; then
-    pass "real data directories absent/untouched: $REAL_APP_SUPPORT ; $HOME_APP_SUPPORT"
+    pass "real data directory absent/untouched: $REAL_APP_SUPPORT"
 else
     fail "real data directory changed during UI harness"
-fi
-
-AFTER_LEGACY="$(legacy_snapshot)"
-if [ "$BEFORE_LEGACY" = "$AFTER_LEGACY" ]; then
-    pass "legacy Paste PID / container / plist / data unchanged ($(printf '%s' "$BEFORE_LEGACY" | head -n 1))"
-else
-    printf '%s\n' "--- before ---" "$BEFORE_LEGACY" "--- after ---" "$AFTER_LEGACY" >&2
-    fail "legacy Paste state changed during UI harness"
 fi
 
 "$HELPER" clear "$PB" >/dev/null 2>&1 || true

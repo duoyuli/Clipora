@@ -4,7 +4,7 @@
 //
 //  Pure pasteboard writing logic: ClipItem -> NSPasteboard (text/link/richText/image/file,
 //  original or plain-text mode). Writes our own marker type and returns the new changeCount
-//  so the clipboard monitor can skip the resulting change (E-5).
+//  so the clipboard monitor can skip the resulting change.
 //
 //  Callers choose the pasteboard (in production NSPasteboard.general via service;
 //  tests use named pasteboards such as "local.clipora.test.*").
@@ -23,11 +23,11 @@ public struct PasteboardWriteResult: Equatable, Sendable {
     public let changeCount: Int
     public let mode: PasteMode
     public let kind: ClipKind
-    /// True when a plain-text paste was requested for an image; the image was written as-is (AC-25).
+    /// True when a plain-text paste was requested for an image; the image was written as-is.
     public let imageWithoutPlainTextForm: Bool
     /// True when rich text was requested but its payload was unavailable, so plain text was written instead.
     public let usedPlainTextFallbackForRichText: Bool
-    /// File names skipped because they no longer exist on disk (E-12).
+    /// File names skipped because they no longer exist on disk.
     public let skippedFiles: [String]
     /// Human-readable notices for the UI toast.
     public let notices: [String]

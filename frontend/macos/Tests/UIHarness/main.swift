@@ -1,16 +1,14 @@
 //
-//  Tests/UIHarness/main.swift — offscreen UI acceptance harness for Clipora (T7).
+//  Tests/UIHarness/main.swift — offscreen UI acceptance harness for Clipora.
 //
-//  Compiled against a COPY of Sources/Clipora (product code untouched) plus the real
-//  CliporaCore. The copy's main.swift is replaced by this file; a minimal sed patch relaxes two
-//  `private` declarations so the harness can drive keyboard handling and simulate the legacy
-//  hotkey conflict branch deterministically (see scripts/ui-check.sh).
+//  Compiled with a copy of Sources/ in which this file replaces the app's main.swift
+//  (see scripts/vm/build-ui.sh and scripts/ui-check.sh).
 //
 //  Data: 100% synthetic seed written through SQLiteStore (text / link / PNG / styled RTF /
 //  multi-file, one custom pinboard "灵感" with three pinned cards). All data lives in the
 //  isolated temp data dir supplied by scripts/ui-check.sh. The harness never writes or clears
 //  NSPasteboard.general: paste checks run with CLIPORA_TEST_PASTEBOARD=<unique name>, so
-//  LiveSystemServicesFactory routes the writer to that named pasteboard.
+//  LiveSystemServices is given that named pasteboard.
 //
 //  Modes (env HARNESS_MODE): "seeded" (default) or "empty" (fresh data dir -> empty state).
 //  Evidence PNGs are written to $CLIPORA_EVIDENCE_DIR (.build/evidence/native/ by default).
@@ -106,15 +104,7 @@ func snapshot(_ view: NSView, _ name: String) {
 }
 
 func spin(_ seconds: TimeInterval) {
-    let until = Date().addingTimeInterval(seconds)
-    if mode == "delivery" || mode == "focus" || mode == "windows" || mode == "permission" {
-        while Date() < until, let event = NSApp.nextEvent(matching: .any, until: until, inMode: .default, dequeue: true) {
-            NSApp.sendEvent(event)
-            NSApp.updateWindows()
-        }
-    } else {
-        RunLoop.main.run(until: until)
-    }
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
 }
 
 @discardableResult
@@ -394,7 +384,7 @@ func seedDatabase(paths: AppPaths, sampleDir: URL) throws {
     _ = rFile.item.id
 }
 
-// MARK: - HTML rich text seed (T13)
+// MARK: - HTML rich text seed
 
 let htmlSample = """
 <div style="font-family: Helvetica; font-size: 20px; color: #d92b25"><b>HTML 富文本 标题</b></div>
@@ -423,7 +413,7 @@ func seedHTMLDatabase(paths: AppPaths) throws {
 // MARK: - Shared setup
 
 let launchOptions = LaunchOptions.parse()
-if mode == "seeded" || mode == "focus" {
+if mode == "seeded" {
     try seedDatabase(paths: launchOptions.paths, sampleDir: launchOptions.dataDir.appendingPathComponent("samples", isDirectory: true))
 } else if mode == "html" {
     try seedHTMLDatabase(paths: launchOptions.paths)
@@ -431,212 +421,10 @@ if mode == "seeded" || mode == "focus" {
 
 let nsapp = NSApplication.shared
 nsapp.setActivationPolicy(.accessory)
-if mode == "windows" { nsapp.appearance = NSAppearance(named: env["THEME"] == "dark" ? .darkAqua : .aqua) }
 
 var app = CliporaAppController()
-if mode == "windows" || mode == "permission" {
-    nsapp.setActivationPolicy(.regular)
-    nsapp.finishLaunching()
-    NSApp.activate(ignoringOtherApps: true)
-    spin(0.2)
-}
-if mode == "delivery" {
-    nsapp.finishLaunching()
-    let sc = app.shelfController
-    let sv = sc.shelfView
-    let pb = NSPasteboard(name: .init(testPasteboardName!))
-    var posted = [pid_t]()
-    var cg = true
-    let live = app.services
-    let auto = SystemPasteAutomation(ownPID: getpid(), ownBundleID: AppIdentity.bundleID,
-        frontmostProvider: SystemPasteAutomation.liveFrontmostProvider, axTrustedProvider: { true },
-        permissionPrompter: {}, settingsOpener: { _ in false }, activateHandler: SystemPasteAutomation.liveActivate,
-        keyEventPoster: { event, pid in
-            print("recorder only", event.type.rawValue, pid, event.flags.rawValue, event.getIntegerValueField(.keyboardEventKeycode))
-            posted.append(pid)
-        }, postAccess: { cg })
-    app.services = LiveSystemServices(clipboard: live.clipboard, hotkeys: live.hotkeys, automation: auto,
-        pasteboard: live.pasteboard, launchAtLogin: live.launchAtLogin, installedApps: live.installedApps, screens: live.screens)
-    let editor = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first!
-    let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first!
-    for scenario in ["normal", "clipboard", "denied", "switched", "reopen", "disabled", "quit"] {
-        posted.removeAll()
-        _ = editor.activate(options: [])
-        check(waitUntil(2) { editor.isActive }, "TextEdit active")
-        sc.show()
-        spin(0.35)
-        let item = sv.visibleItems.first { $0.kind == .text }!
-        cg = scenario != "denied"
-        app.updatePreferences { $0.directPaste = scenario != "disabled" }
-        if scenario == "quit" { _ = editor.terminate(); check(waitUntil(4) { editor.isTerminated }, "target exited") }
-        app.paste(item: item, plain: false)
-        if scenario == "switched" { _ = finder.activate(options: []) }
-        if scenario == "clipboard" { pb.clearContents(); pb.setString("replacement", forType: .string) }
-        if scenario == "reopen" { sc.show() }
-        spin(1.4)
-        print(scenario, app.toast.lastMessage ?? "-", app.toast.lastDetail ?? "-")
-        check(posted == (scenario == "normal" ? [editor.processIdentifier, editor.processIdentifier] : []), "event pair count: \(scenario)")
-        if scenario == "clipboard" { check(pb.string(forType: .string) == "replacement", "external write retained") }
-        sc.hide(reactivate: false)
-    }
-    exit(0)
-}
-if mode == "focus" {
-    nsapp.finishLaunching()
-    let automation = app.services.automation
-    let sc = app.shelfController
-    let pb = NSPasteboard(name: .init(testPasteboardName!))
-    func front() -> pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
-    func select(_ id: String) -> pid_t {
-        let target = NSRunningApplication.runningApplications(withBundleIdentifier: id).first!
-        _ = target.activate(options: [])
-        check(waitUntil(3) { front() == target.processIdentifier }, "active \(id) pid=\(front())")
-        spin(0.35)
-        return front()
-    }
-    let initial = select("com.apple.finder")
-    automation.startTracking()
-    app.updatePreferences { $0.directPaste = true }
-    print("version", AppIdentity.version, "AX", AXIsProcessTrusted(), "CG", CGPreflightPostEventAccess())
-    check(!AXIsProcessTrusted(), "only exercise real denied branch")
-    for step in 0...2 {
-        let target = select(step == 1 ? "com.apple.finder" : "com.apple.TextEdit")
-        if step == 1 { _ = app.perform(NSSelectorFromString("statusToggleShelf:"), with: nil) }
-        else { app.handleHotkeyToggle() }
-        spin(0.55)
-        print("step", step, "seed", initial, "expected", target, "tracked", automation.lastExternalApp?.pid ?? -1, "panelFront", front())
-        check(sc.isShown && front() == getpid(), "shelf frontmost")
-        let item = sc.shelfView.selectedItem!
-        if step == 1 {
-            let card = subviewsNamed(sc.shelfView, containing: "CardView").compactMap { $0 as? CardView }.first { $0.item?.id == item.id }!
-            for click in 1...2 {
-                sc.shelfView.cardMouseDown(card, event: NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sc.panel.windowNumber, context: nil, eventNumber: click, clickCount: click, pressure: 1)!)
-            }
-        } else {
-            check(sc.handleShelfKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sc.panel.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!), "return")
-        }
-        spin(0.8)
-        print("restored", front(), "toast", app.toast.lastMessage ?? "-", app.toast.lastDetail ?? "-")
-        check(!sc.isShown && pb.changeCount > 0, "dismissed and copied")
-        if AppIdentity.version != "1.1.1" { check(front() == target && automation.lastExternalApp?.pid == target, "correct process restored") }
-        fflush(stdout)
-    }
-    spin(2)
-    exit(0)
-}
-if mode == "windows" {
-    let prefs = app.preferencesController
-    let window = prefs.window
-    for tab in PrefsTab.allCases {
-        prefs.show(tab: tab)
-        spin(0.5)
-        let root = window.contentView!
-        check(window.isVisible && window.titleVisibility == .visible && !window.styleMask.contains(.fullSizeContentView), "native title bar")
-        check(!allStrings(in: root).contains(window.title) && findButton(root, "完成") == nil, "no duplicate title or close button")
-        print("ready", tab.title, window.frame, window.isKeyWindow)
-        fflush(stdout)
-        let marker = evidenceRoot.appendingPathComponent("ready-\(tab.rawValue)")
-        try Data().write(to: marker)
-        check(waitUntil(30) { !FileManager.default.fileExists(atPath: marker.path) }, "desktop shot taken")
-        if tab == .general {
-            let original = app.preferences.activation
-            let button = findButton(root, original.displayLabel)!
-            button.performClick(nil)
-            check(button.title == "请按下快捷键…", "recording started")
-            NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
-            check(window.isVisible && button.title == original.displayLabel && app.preferences.activation == original, "Escape cancels recording")
-            button.performClick(nil)
-        }
-        window.standardWindowButton(.closeButton)!.performClick(nil)
-        spin(0.3)
-        check(!window.isVisible, "native close")
-    }
-    prefs.show(tab: .general)
-    spin(0.3)
-    check(window.isVisible && findButton(window.contentView!, app.preferences.activation.displayLabel) != nil, "reopened with original shortcut")
-    prefs.close()
-    exit(0)
-}
-if mode == "permission" || mode == "restart" || mode == "before" {
-    let sc = app.shelfController
-    let sv = sc.shelfView
-    let prefs = app.preferencesController
-    let old = mode == "before"
-    func click(_ button: NSControl) {
-        let root = button.window!.contentView!
-        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: root.superview)
-        let hit = root.hitTest(point)
-        print("button=\(button.accessibilityLabel() ?? "") hit=\(String(describing: hit)) level=\(button.window!.level.rawValue)")
-        check(hit?.isDescendant(of: button) == true, "button center receives click")
-        button.performClick(nil)
-        spin(0.35)
-    }
-    func report(_ name: String) {
-        spin(2)
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
-        print("\(name) front=\(front) level=\(prefs.window.level.rawValue) toast=\(app.toast.isVisible ? app.toast.lastMessage ?? "-" : "hidden") AX=\(app.services.automation.accessibilityStatus)")
-        if !old {
-            check(front == "com.apple.systempreferences", "System Settings is frontmost")
-            check(!app.toast.isVisible && (!prefs.isVisible || prefs.window.level == .normal), "no overlay above Settings")
-        }
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        for info in windows.prefix(8) {
-            print("window", info[kCGWindowOwnerName as String] ?? "-", info[kCGWindowLayer as String] ?? "-")
-        }
-        fflush(stdout)
-    }
-    check(app.services.automation.accessibilityStatus == .denied, "guest untrusted")
-    sc.show()
-    spin(0.5)
-    if mode == "restart" {
-        check(sv.visibleItems.count >= 4, "history includes old and new samples")
-        sv.searchBox.textField.stringValue = "星河"
-        sv.searchBox.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: sv.searchBox.textField))
-        spin(0.4)
-        snapshot(sv, "search")
-        check(Set(sv.visibleItems.map(\.plainText)) == ["星河，晚安！测试", "星河，晚安！测试-LE"], "search filters out both legacy rows")
-        let item = sv.visibleItems.first { $0.plainText == "星河，晚安！测试" }!
-        check(item.plainText == "星河，晚安！测试", "card text intact")
-        app.paste(item: item, plain: false)
-        spin(0.3)
-        check(NSPasteboard(name: .init(testPasteboardName!)).string(forType: .string) == item.plainText, "denied copy roundtrip")
-        exit(0)
-    }
-    snapshot(sv, mode + "-shelf")
-    if !old {
-        guard let button = findButton(sv, "直接粘贴需要授权 ›") else { check(false, "missing action"); exit(1) }
-        click(button)
-        report("shelf")
-        check(!sc.isShown, "shelf yields")
-    }
-    sc.hide(reactivate: false)
-    prefs.show(tab: .general)
-    spin(0.5)
-    let root = prefs.window.contentView!
-    snapshot(root, mode + "-general")
-    let toggle = findCheckbox(root, "直接粘贴")!
-    if toggle.state == .on { click(toggle) }
-    click(toggle)
-    report("enable")
-    prefs.focusWindow()
-    spin(0.5)
-    click(findButton(root, "打开系统设置")!)
-    report("request")
-    prefs.focusWindow()
-    spin(1.2)
-    snapshot(root, mode + "-return")
-    check(findButton(root, "打开系统设置")?.isHiddenOrHasHiddenAncestor == false, "still denied after return")
-    if !old {
-        click(findButton(root, "打开系统设置")!)
-        report("settings")
-    }
-    exit(0)
-}
-
 // ============================================================================================
-// OVERLIMIT MODE — over-limit Toasts (3 kinds), throttling, uiOpen/periodic cleanup (AC-R13/14/15/17/19)
+// OVERLIMIT MODE — over-limit Toasts (3 kinds), throttling, uiOpen/periodic cleanup
 // ============================================================================================
 
 if mode == "overlimit" {
@@ -665,7 +453,7 @@ if mode == "overlimit" {
     app.handleRetentionResult(newSmall.cleanup)
     check(app.toast.currentToken > tokenBeforePinned && app.toast.lastMessage == "已超出磁盘上限", "overlimit: pinned over-limit shows 已超出磁盘上限 Toast")
     let expectedPinnedDetail = "钉起的内容占用 \(Preferences.formatBytes(newSmall.cleanup.stableProtectedBytes))，超过上限 1 MB。没有删除旧记录；请调高上限或取消钉起部分卡片。"
-    checkEq(app.toast.lastDetail, expectedPinnedDetail, "overlimit: pinned Toast detail matches §7.1 pinned copy")
+    checkEq(app.toast.lastDetail, expectedPinnedDetail, "overlimit: pinned Toast detail matches pinned copy")
     spin(0.05)
     snapshot(app.toast.panelWindow!.contentView!, "toast-retention-overlimit-pinned")
     let tokenAfterPinned = app.toast.currentToken
@@ -695,7 +483,7 @@ if mode == "overlimit" {
     app.handleRetentionResult(big.cleanup)
     check(app.toast.currentToken > tokenBeforeOversized && app.toast.lastMessage == "已超出磁盘上限", "overlimit: single oversized card shows 已超出磁盘上限 Toast")
     let expectedOversizedDetail = "这张卡片占用 \(Preferences.formatBytes(big.cleanup.oversizedItemBytes))，超过上限 1 MB，已保留；其他记录没有删除。请调高上限或手动删除这张卡片。"
-    checkEq(app.toast.lastDetail, expectedOversizedDetail, "overlimit: oversized Toast detail matches §7.1 single-card copy")
+    checkEq(app.toast.lastDetail, expectedOversizedDetail, "overlimit: oversized Toast detail matches single-card copy")
     spin(0.05)
     snapshot(app.toast.panelWindow!.contentView!, "toast-retention-overlimit-oversized")
     let tokenAfterOversized = app.toast.currentToken
@@ -736,7 +524,7 @@ if mode == "overlimit" {
     app.handleRetentionResult(newMid.cleanup)
     check(app.toast.currentToken > tokenBeforeGeneric && app.toast.lastMessage == "已超出磁盘上限", "overlimit: generic over-limit shows 已超出磁盘上限 Toast")
     let expectedGenericDetail = "即使删除所有未钉起的旧记录，占用仍会超过上限 1 MB（钉起和超大卡片占 \(Preferences.formatBytes(newMid.cleanup.protectedBytes))）。没有删除旧记录。"
-    checkEq(app.toast.lastDetail, expectedGenericDetail, "overlimit: generic Toast detail matches §7.1 generic copy")
+    checkEq(app.toast.lastDetail, expectedGenericDetail, "overlimit: generic Toast detail matches generic copy")
     spin(0.05)
     snapshot(app.toast.panelWindow!.contentView!, "toast-retention-overlimit-generic")
     check(try app.store.itemCount() == 5, "overlimit: pinned, new card and 3 old cards all present")
@@ -867,7 +655,7 @@ func setQueryHTML(_ text: String) {
 }
 
 // ============================================================================================
-// EMPTY MODE — first launch must be empty (PRD F-3 / AC-11)
+// EMPTY MODE — first launch must be empty
 // ============================================================================================
 
 if mode == "empty" {
@@ -912,7 +700,7 @@ if mode == "empty" {
 
 
 // ============================================================================================
-// HTML MODE — HTML-captured rich text card + Quick Look + both paste modes (T13)
+// HTML MODE — HTML-captured rich text card + Quick Look + both paste modes
 // ============================================================================================
 
 if mode == "html" {
@@ -1020,7 +808,7 @@ if mode == "html" {
     }
 
     // HTML rich text RTF attachments are counted toward local history usage and removed with the
-    // card when retention/clear deletes it (AC-R28; RETENTION_SPEC §9 D-9 note).
+    // card when retention/clear deletes it.
     if let attURL = app.store.attachmentURL(for: item) {
         let attSize = (try? FileManager.default.attributesOfItem(atPath: attURL.path)[.size] as? NSNumber)?.int64Value ?? 0
         let usageBefore = try app.store.diskUsage()
@@ -1305,7 +1093,7 @@ spin(0.05)
 check(sv.currentBoard.id == Board.systemID && sv.visibleItems.count == 5, "返回剪贴板历史 returns to the system board")
 
 // --------------------------------------------------------------------------------------------
-// 8. Rename board + colour via tab menu action; create-with-pin (AC-31); delete board confirm (AC-33)
+// 8. Rename board + colour via tab menu action; create-with-pin; delete board confirm
 // --------------------------------------------------------------------------------------------
 print("--- board: rename/recolour via menu + create-with-pin + delete confirm ---")
 let workspaceMenu = app.makeBoardTabMenu(for: workspace!)
@@ -1331,7 +1119,7 @@ check(renamed?.name == "项目 A", "board renamed to 项目 A")
 check(renamed?.colorHex == newColorHex, "board colour changed to palette[4] (\(newColorHex))")
 check(try app.store.boards().contains(where: { $0.id == workspace!.id }), "renamed board still exists")
 
-// Right-click menu「创建 Pinboard…」on the file card → creates board AND pins the card (AC-31)
+// Right-click menu「创建 Pinboard…」on the file card → creates board AND pins the card
 sv.applyBoard(Board.systemID)
 let fileMenu = app.makeCardMenu(for: fileItem)
 let filePinMenu = fileMenu.items.first(where: { $0.title == "钉起来" })?.submenu
@@ -1347,7 +1135,7 @@ check(!app.dialogController.isOpen, "create-with-pin dialog closes")
 let tempBoard = try app.store.boards().first(where: { !$0.isSystem && $0.name == "临时板" })
 check(tempBoard != nil, "board 临时板 created from card menu")
 check(try app.store.pinnedBoardIDs(forItem: fileItem.id).contains(tempBoard!.id), "card pinned to the newly created board")
-check(app.toast.lastMessage == "已创建并钉到「临时板」", "create-and-pin toast text matches AC-31")
+check(app.toast.lastMessage == "已创建并钉到「临时板」", "create-and-pin toast text names the board")
 app.toast.hide()
 check(sv.currentBoard.id == tempBoard!.id, "shelf switched into 临时板")
 check(sv.visibleItems.map(\.id) == [fileItem.id], "临时板 shows the pinned file card")
@@ -1473,7 +1261,7 @@ check((try? app.store.item(id: keyboardDeleteID)) != nil && sv.visibleItems.cont
 app.toast.hide()
 
 // --------------------------------------------------------------------------------------------
-// 10. Paste / copy fallback paths via isolated named pasteboard (never .general)
+// 10. Pasting and copying fallback paths via isolated named pasteboard (never .general)
 // --------------------------------------------------------------------------------------------
 print("--- paste/copy fallback on isolated test pasteboard ---")
 if let testPasteboardName {
@@ -1485,7 +1273,7 @@ if let testPasteboardName {
         app.updatePreferences { $0.directPaste = true; $0.alwaysPlainText = false }
         app.paste(item: textItem, plain: false)
         spin(0.08)
-        check(app.toast.lastMessage?.hasPrefix(copyPrefix) == true, "Direct Paste on + no Accessibility degrades to copy toast")
+        check(app.toast.lastMessage?.hasPrefix(copyPrefix) == true, "direct paste on + no Accessibility degrades to copy toast")
         check(app.toast.lastDetail?.contains("直接粘贴需要「") == true, "degraded toast explains missing Accessibility permission")
         check(app.toast.lastSettingsLabel == "打开系统设置", "degraded toast offers 打开系统设置 action")
         let copiedString = testPB.string(forType: .string)
@@ -1500,14 +1288,14 @@ if let testPasteboardName {
     }
     check(try app.store.itemCount() == countBeforePaste, "paste/copy does not create duplicate history cards")
 
-    // Direct Paste off → copy only, no settings button
+    // direct paste off → copy only, no settings button
     app.updatePreferences { $0.directPaste = false; $0.alwaysPlainText = false }
     testPB.clearContents()
     app.paste(item: linkItem, plain: false)
     spin(0.08)
-    check(app.toast.lastMessage?.hasPrefix(copyPrefix) == true, "Direct Paste off shows copy-to-clipboard toast")
-    check(app.toast.lastSettingsLabel == nil, "Direct Paste off toast has no 打开系统设置 button")
-    check(testPB.string(forType: .string) == linkItem.plainText, "Direct Paste off copies the link card text to the isolated pasteboard")
+    check(app.toast.lastMessage?.hasPrefix(copyPrefix) == true, "direct paste off shows copy-to-clipboard toast")
+    check(app.toast.lastSettingsLabel == nil, "direct paste off toast has no 打开系统设置 button")
+    check(testPB.string(forType: .string) == linkItem.plainText, "direct paste off copies the link card text to the isolated pasteboard")
     app.toast.hide()
 
     // Plain-text paste variant (⇧↩ / plain:true) on rich text writes only plain text
@@ -1519,7 +1307,7 @@ if let testPasteboardName {
     check(testPB.types?.contains(PasteboardMarkers.ownWrite) == true, "plain-text paste still marks own write")
     app.toast.hide()
 
-    // alwaysPlainText + image keeps image bytes and shows the honest notice (UD-4 / AC-25)
+    // alwaysPlainText + image keeps image bytes and shows the honest notice
     app.updatePreferences { $0.directPaste = false; $0.alwaysPlainText = true }
     testPB.clearContents()
     app.paste(item: imageItem, plain: false)
@@ -1569,12 +1357,12 @@ if let plainCheck = findCheckbox(generalRoot, "始终粘贴为纯文本") {
 if let directCheck = findCheckbox(generalRoot, "直接粘贴") {
     directCheck.performClick(nil)
     spin(0.08)
-    check(app.preferences.directPaste == false, "Direct Paste checkbox toggles off")
+    check(app.preferences.directPaste == false, "direct paste checkbox toggles off")
     check((try? app.store.loadPreferences().directPaste) == false, "directPaste persisted to SQLite")
     directCheck.performClick(nil)
     spin(0.08)
-    check(app.preferences.directPaste == true, "Direct Paste checkbox toggles back on")
-} else { check(false, "Direct Paste checkbox missing") }
+    check(app.preferences.directPaste == true, "direct paste checkbox toggles back on")
+} else { check(false, "direct paste checkbox missing") }
 if let barCheck = findCheckbox(generalRoot, "显示菜单栏图标") {
     barCheck.performClick(nil)
     spin(0.08)
@@ -1584,7 +1372,7 @@ if let barCheck = findCheckbox(generalRoot, "显示菜单栏图标") {
     check(app.preferences.showMenuBarIcon == true && app.statusItem != nil, "menu-bar checkbox on restores status item immediately")
 } else { check(false, "menu bar checkbox missing") }
 
-// Retention rules panel (RETENTION_SPEC §4.2 / §7.4)
+// Retention rules panel
 check(app.preferences.limits == RetentionLimits(retentionDays: 90, diskQuotaMB: 5120), "history keeps 90 days and 5 GB by default")
 app.updatePreferences { $0.retentionDays = 30; $0.diskQuotaMB = 2048 }
 app.preferencesController.show(tab: .history)
@@ -1612,7 +1400,7 @@ check(findSlider(historyRoot) == nil, "history page has no slider control (legac
 check(hasForbiddenStrings(historyTexts) == nil, "history page has no 容量/条数/无限/保存全部 legacy copy")
 snapshot(retentionPanel, "prefs-retention")
 
-// Custom input validation (AC-R3): inline red error, no pref change, no dialog, no Toast.
+// Custom input validation: inline red error, no pref change, no dialog, no Toast.
 app.toast.hide()
 let tokenBeforeValidation = app.toast.currentToken
 for bad in ["abc", "0", "3651", "1.5"] {
@@ -1661,7 +1449,7 @@ spin(0.1)
 check(retentionPanel.quotaCustomRow.isHidden, "choosing a preset hides the custom quota row again")
 check(abs((historyRoot.frame.height) - pageHeightPreset) < 2, "page height returns after hiding the custom quota row")
 
-// Custom valid inputs → immediate apply (no deletions), dynamic help + Toast (AC-R22).
+// Custom valid inputs → immediate apply (no deletions), dynamic help + Toast.
 app.preferencesController.applyCustomRetentionDays("45")
 spin(0.06)
 check(!app.dialogController.isOpen, "custom 45 days with nothing to delete applies without confirmation")
@@ -1692,7 +1480,7 @@ check(app.preferences.diskQuotaMB == 2048 && !app.dialogController.isOpen, "pres
 check(app.toast.lastMessage == "已更新保留规则：保留 30 天，磁盘上限 2 GB", "restoring 2 GB shows updated rules Toast")
 app.toast.hide()
 
-// --- Lowering the disk quota → preview confirmation → cancel / confirm (AC-R21) ---
+// --- Lowering the disk quota → preview confirmation → cancel / confirm ---
 let retentionPaths = app.store.paths
 let epochNow = Date().timeIntervalSince1970
 let quotaCardA = try app.store.save(retentionImageClip("下调上限大卡一", payloadBytes: 600 * 1024, index: 21))
@@ -1763,7 +1551,7 @@ check(try app.store.itemCount() == 6, "raising quota deletes nothing")
 check(app.toast.lastMessage == "已更新保留规则：保留 30 天，磁盘上限 2 GB", "raising quota shows 已更新保留规则 Toast")
 app.toast.hide()
 
-// --- Lowering retention days → preview confirmation → cancel / confirm (AC-R20) ---
+// --- Lowering retention days → preview confirmation → cancel / confirm ---
 setItemCreatedAt(retentionPaths, id: rtfItem.id, epoch: epochNow - 10 * 86400)
 setItemCreatedAt(retentionPaths, id: quotaCardB.item.id, epoch: epochNow - 10 * 86400 - 10)
 setItemCreatedAt(retentionPaths, id: textItem.id, epoch: epochNow - 11 * 86400)
@@ -1823,7 +1611,7 @@ check(app.toast.lastMessage == "已更新保留规则：保留 30 天，磁盘�
 app.toast.hide()
 check(try app.store.itemCount() == 4, "raising days deletes nothing")
 
-// Clear history: confirmation copy (no legacy wording), keeps pinned, reclaims space (AC-R27)
+// Clear history: confirmation copy (no legacy wording), keeps pinned, reclaims space
 let clearButton = findButton(app.preferencesController.window.contentView!, "清除历史…")
 check(clearButton != nil, "clear-history button present on history page")
 let usageBeforeClear = try app.store.diskUsage().totalBytes
@@ -1834,7 +1622,7 @@ spin(0.05)
 let clearRoot = app.dialogController.panel.contentView!
 let clearTexts = allStrings(in: clearRoot)
 check(clearTexts.contains(where: { $0.contains("清除剪切历史？") }), "clear dialog title 清除剪切历史？")
-check(clearTexts.contains(where: { $0.contains("将删除 1 条未钉起的剪贴历史记录，已钉起的 3 条会保留。") }), "clear dialog states 1 unpinned deleted, 3 pinned kept (verbatim §5.7)")
+check(clearTexts.contains(where: { $0.contains("将删除 1 条未钉起的剪贴历史记录，已钉起的 3 条会保留。") }), "clear dialog states 1 unpinned deleted, 3 pinned kept")
 check(findButton(clearRoot, "清除") != nil && findButton(clearRoot, "取消") != nil, "clear dialog buttons 清除 / 取消")
 check(!clearTexts.contains(where: { $0.contains("容量") || $0.contains("条数") || $0.contains("500") || $0.contains("10000") }), "clear dialog copy contains no legacy capacity/条数 wording")
 snapshot(app.dialogController.panel.contentView!, "dialog-clear-history")
@@ -1860,21 +1648,15 @@ check(!app.dialogController.isOpen, "clear with nothing left shows no confirmati
 check(app.toast.lastMessage?.contains("没有未钉起的历史记录可清除") == true, "second clear shows nothing-to-clear hint toast")
 app.toast.hide()
 
-// General page with a simulated conflict banner and alternatives
+// General page while the shortcut could not be registered
 app.preferencesController.show(tab: .general)
 spin(0.35)
-let conflictInfo = HotkeyConflictInfo.probe(combo: .defaultActivation, legacyPasteRunning: true)
-check(conflictInfo.hasConflict && conflictInfo.alternatives.map(\.displayLabel) == ["⌥⇧P", "⌥⇧V", "⌃⌥V"], "conflict alternatives are ⌥⇧P (first), ⌥⇧V, ⌃⌥V")
-check(conflictInfo.message?.contains("检测到旧版 Paste 正在运行并占用 ⇧⌘V，本应用不会抢占") == true, "conflict message explains legacy occupancy without stealing")
-app.hotkeyResult = HotkeyRegistrationResult.conflict(conflictInfo)
+app.hotkeyResult = .failed("这个快捷键已被其他应用占用。")
 app.preferencesController.refreshAll()
 spin(0.1)
 generalTexts = allStrings(in: generalRoot)
-check(generalTexts.contains(where: { $0.contains("旧版 Paste 正在运行并占用 ⇧⌘V，本应用没有抢占") }), "general page shows legacy conflict banner")
-check(findButton(generalRoot, "改用 ⌥⇧P（推荐）") != nil, "conflict banner offers 改用 ⌥⇧P（推荐）")
-check(findButton(generalRoot, "改用 ⌥⇧V") != nil, "conflict banner offers 改用 ⌥⇧V")
-check(findButton(generalRoot, "改用 ⌃⌥V") != nil, "conflict banner offers 改用 ⌃⌥V")
-snapshot(generalRoot, "prefs-general-conflict")
+check(generalTexts.contains("呼出快捷键 ⌘P 未生效") && generalTexts.contains("这个快捷键已被其他应用占用。"), "general page says the shortcut is inactive and why")
+snapshot(generalRoot, "prefs-general-shortcut-warning")
 // Validation errors (no registration is attempted here; pure validation API used)
 let noModifier = KeyCombo(keyCode: UInt32(kVK_ANSI_V), meta: false, shift: false)
 check(app.preferences.validateActivation(noModifier) != nil, "recording validation rejects a combo without ⌘/⌥/⌃")
@@ -1936,20 +1718,15 @@ check(hasForbiddenStrings(allPrefsStrings) == nil, "preferences window has no sy
 app.preferencesController.closeSilently()
 
 // --------------------------------------------------------------------------------------------
-// 12. Shelf conflict banner with alternatives (E-2 / AC-55 UI branch)
+// 12. Shelf shortcut warning
 // --------------------------------------------------------------------------------------------
-print("--- shelf: conflict banner ---")
+print("--- shelf: shortcut warning ---")
 sv.applyBoard(Board.systemID)
 sv.clearQueryAndFocus()
-sv.refreshConflictBar()
-check(!sv.conflictBar.isHidden, "conflict bar visible when legacy Paste occupies ⇧⌘V")
-let barTexts = allStrings(in: sv.conflictBar)
-check(barTexts.contains(where: { $0.contains("旧版 Paste 正在运行并占用 ⇧⌘V，本应用未抢占") }), "conflict bar explains legacy occupancy")
-check(findButton(sv.conflictBar, "改用 ⌥⇧P") != nil, "shelf conflict bar offers one-click 改用 ⌥⇧P")
-check(findButton(sv.conflictBar, "⌥⇧V") != nil, "shelf conflict bar lists ⌥⇧V alternative")
-check(findButton(sv.conflictBar, "⌃⌥V") != nil, "shelf conflict bar lists ⌃⌥V alternative")
+sv.refreshShortcutWarning()
+check(!sv.shortcutWarning.isHidden && allStrings(in: sv.shortcutWarning).contains("呼出快捷键未生效：这个快捷键已被其他应用占用。"), "shelf says the shortcut is inactive")
 check(sv.hintsView.segments.contains(where: { $0.text == "粘贴" }), "hints bar refreshed with paste hint")
-snapshot(shelfViewport(), "shelf-conflict")
+snapshot(shelfViewport(), "shelf-shortcut-warning")
 
 // --------------------------------------------------------------------------------------------
 // 13. About dialog

@@ -3,7 +3,7 @@
 //  CliporaCore
 //
 //  Display helpers shared by UI and tests: relative time labels, footer text,
-//  human-readable sizes and multi-keyword search matching (F-6 / AC-16–AC-18).
+//  human-readable sizes and multi-keyword search matching.
 //
 
 import Foundation

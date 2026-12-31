@@ -7,7 +7,7 @@
 //  uniquely named pasteboards, never .general), snapshots changes and delivers ClipboardEvent
 //  on the main queue.
 //
-//  Own-write attribution (E-5) relies only on real signals recorded in OwnWriteTracker: the
+//  Own-write attribution relies only on real signals recorded in OwnWriteTracker: the
 //  PasteboardMarkers.ownWrite marker on the snapshot, or a changeCount matching a write
 //  recorded through `noteOwnWrite`. Being the frontmost application is NOT an own-write signal:
 //  while Clipora is frontmost (shelf/preferences/dialog open), external processes such as

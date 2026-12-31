@@ -180,7 +180,6 @@ final class DialogController {
     private var colorNameLabel: NSTextField?
     private var submitHandler: ((String, String) -> String?)?
     private var pinboardTitle: String = ""
-    private var pinboardModeIsRename = false
 
     private var keyMonitor: Any?
 
@@ -267,7 +266,6 @@ final class DialogController {
                          submitHandler: @escaping (String, String) -> String?) {
         dismissSilently()
         kind = .pinboard
-        pinboardModeIsRename = isRename
         self.submitHandler = submitHandler
         self.selectedColorHex = BoardColors.normalizedHex(initialColorHex) ?? BoardColors.defaultCustomColorHex
         self.pinboardTitle = title
@@ -524,15 +522,4 @@ final class DialogController {
             dismissSilently()
         }
     }
-
-    /// Called by AppController after a successful create/rename to close the dialog and restore focus.
-    func dismissAfterSuccess() {
-        dismissSilently()
-    }
-
-    func setError(_ message: String) {
-        errorLabel?.stringValue = message
-    }
-
-    var isPinboardRename: Bool { pinboardModeIsRename }
 }

@@ -1,7 +1,7 @@
 //
 //  scripts/html-e2e-writeback.swift — isolated read/write-back driver for scripts/html-e2e.sh.
 //
-//  Compiled at runtime against a COPY of the real Sources/CliporaCore (top-level files only) into
+//  Compiled at runtime together with Sources/CliporaCore into
 //  the e2e temp directory. It opens the isolated data dir's SQLite store, picks a persisted
 //  richText item (captured earlier by the real packaged app process), reads its attachment via
 //  the same store API the app uses, and calls PasteboardWriter on a uniquely named NSPasteboard

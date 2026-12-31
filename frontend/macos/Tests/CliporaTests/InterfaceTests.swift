@@ -47,13 +47,13 @@ struct InterfaceTests {
         }
         #expect(PrefsTab.allCases.map(\.title) == ["通用", "历史记录", "隐私"])
         let recorder = try #require(views(NSButton.self, in: root).first { $0.accessibilityLabel() == "显示 Clipora" })
-        #expect(recorder.title == "⇧⌘V")
+        #expect(recorder.title == "⌘P")
         // An invalid key keeps recording and the saved shortcut; Esc cancels.
         recorder.performClick(nil)
         #expect(try panel.handlePrefsKey(press(35, [.shift])) == nil)
         #expect(app.preferences.activation == .defaultActivation && recorder.title == "请按下快捷键…")
         #expect(try panel.handlePrefsKey(press(53, [])) == nil)
-        #expect(recorder.title == "⇧⌘V")
+        #expect(recorder.title == "⌘P")
 
         // Only the fixed keys work inside the shelf.
         let shelf = app.shelfController
@@ -74,12 +74,10 @@ struct InterfaceTests {
             try? FileManager.default.removeItem(at: dir)
         }
         var trusted = false, canPost = false
-        let live = app.services
         let automation = SystemPasteAutomation(ownPID: getpid(), ownBundleID: AppIdentity.bundleID, frontmostProvider: { nil },
             axTrustedProvider: { trusted }, permissionPrompter: {}, settingsOpener: { _ in true }, activateHandler: { _ in false },
             keyEventPoster: { _, _ in }, postAccess: { canPost })
-        app.services = LiveSystemServices(clipboard: live.clipboard, hotkeys: live.hotkeys, automation: automation, pasteboard: live.pasteboard,
-            launchAtLogin: live.launchAtLogin, installedApps: live.installedApps, screens: live.screens)
+        app.services = LiveSystemServices(automation: automation)
         app.updatePreferences { $0.language = .chinese; $0.directPaste = true }
         let panel = app.preferencesController
         panel.switchTab(.general)
@@ -187,7 +185,7 @@ extension InterfaceTests {
         let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
         let name = "local.clipora.test.\(UUID())"
         let pb = NSPasteboard(name: .init(name))
-        app.services = LiveSystemServicesFactory(pasteboardName: name).makeSystemServices()
+        app.services = LiveSystemServices(pasteboard: pb)
         app.updatePreferences { $0.directPaste = false }
         defer {
             app.toast.hide()
@@ -405,6 +403,27 @@ extension InterfaceTests {
         let faces = shown.map { $0.layer?.contents as AnyObject? }
         try await Task.sleep(for: .milliseconds(300))
         for (card, face) in zip(shown, faces) { #expect(card.layer?.contents as AnyObject? === face) }
+    }
+
+    @Test func statusMenuShowsTheShortcutInTheNativeColumn() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer { app.store.close(); try? FileManager.default.removeItem(at: dir) }
+        func toggleItem() throws -> NSMenuItem {
+            let menu = NSMenu()
+            app.rebuildStatusMenu(menu)
+            return try #require(menu.items.first)
+        }
+        app.hotkeyResult = .registered()
+        var item = try toggleItem()
+        #expect(item.keyEquivalent == "p" && item.keyEquivalentModifierMask == .command && item.attributedTitle == nil)
+        app.updatePreferences { $0.activation = KeyCombo(key: "Left", shift: true, ctrl: true)! }
+        item = try toggleItem()
+        #expect(item.keyEquivalent == "\u{F702}" && item.keyEquivalentModifierMask == [.shift, .control])
+        #expect(KeyCombo(key: "F12", alt: true)?.menuKeyEquivalent == "\u{F70F}")
+        app.hotkeyResult = .failed("in use")
+        item = try toggleItem()
+        #expect(item.keyEquivalent.isEmpty && item.title.contains("未生效"))
     }
 
     @Test func overlaysStayInEverySpace() {

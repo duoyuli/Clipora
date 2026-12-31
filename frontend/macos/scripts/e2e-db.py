@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Isolated DB fixture helper for scripts/e2e.sh.
 
-Operates only on the temporary data directory's paste.sqlite created by the e2e run.
-Never touches legacy Paste or the real ~/Library/Application Support/Clipora.
+Operates only on the temporary data directory's clipora.sqlite created by the e2e run.
+Never touches the real ~/Library/Application Support/Clipora.
 """
 import json
 import sqlite3

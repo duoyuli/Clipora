@@ -28,7 +28,7 @@ struct PasteboardWriterTests {
         )
     }
 
-    @Test("text writes string content + own marker and returns new changeCount (E-5)")
+    @Test("text writes string content + own marker and returns new changeCount")
     func writeText() throws {
         let pb = NamedPasteboard("text")
         let before = pb.pasteboard.changeCount
@@ -71,7 +71,7 @@ struct PasteboardWriterTests {
         #expect(ClipboardSnapshot.read(from: pb.pasteboard).string(for: .string) == "https://kyoto-autumn.jp/route/2026")
     }
 
-    @Test("rich text: original writes public.rtf + plain fallback; plain mode writes text only (AC-24)")
+    @Test("rich text: original writes public.rtf + plain fallback; plain mode writes text only")
     func writeRichText() throws {
         let pb = NamedPasteboard("rtf")
         let rtfData = Data(TestSupport.styledRTF.utf8)
@@ -106,7 +106,7 @@ struct PasteboardWriterTests {
         #expect(readFallback.string(for: .string) == item.plainText)
     }
 
-    @Test("image: original and plain mode both write the image; plain mode reports imageWithoutPlainTextForm (AC-25)")
+    @Test("image: original and plain mode both write the image; plain mode reports imageWithoutPlainTextForm")
     func writeImage() throws {
         let pb = NamedPasteboard("image")
         let png = TestSupport.makePNGData(width: 30, height: 18)
@@ -212,8 +212,8 @@ struct PasteboardWriterTests {
             tracker.recordWrite(changeCount: result.changeCount)
             let snapshot = ClipboardSnapshot.read(from: pb.pasteboard)
             #expect(tracker.isOwnWrite(snapshot: snapshot))
-            // Capture policy skips our own writes so no duplicate card is created (AC-30)
-            let outcome = ClipboardCapture.evaluate(snapshot: snapshot, source: TestSupport.source("Clipora", bundle: AppIdentity.bundleID), config: ClipboardCaptureConfig(preferences: Preferences(), lastOwnWriteChangeCount: tracker.lastOwnChangeCount))
+            // Capture skips our own writes, so no duplicate card is created
+            let outcome = ClipboardCapture.evaluate(snapshot: snapshot, source: TestSupport.source("Clipora", bundle: AppIdentity.bundleID), config: ClipboardCaptureConfig(preferences: Preferences()))
             #expect(outcome.rejection == .ownWrite)
         }
         #expect(pb.pasteboard.pasteboardItems?.count == 1)

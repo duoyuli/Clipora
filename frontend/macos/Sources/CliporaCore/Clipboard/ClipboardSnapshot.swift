@@ -18,7 +18,7 @@ public enum PasteboardMarkers {
     /// Password-manager marker. macOS does not ship a `.password` constant in the CLT SDK;
     /// detection also treats any type whose raw value contains "password" as password-like.
     public static let password = NSPasteboard.PasteboardType("org.nspasteboard.password")
-    /// Marker added by `PasteboardWriter` to every pasteboard write made by this app (E-5).
+    /// Marker added by `PasteboardWriter` to every pasteboard write made by this app.
     public static let ownWrite = NSPasteboard.PasteboardType(AppIdentity.bundleID + ".own-write")
     public static let legacyFilenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
     public static let utf16PlainText = NSPasteboard.PasteboardType("public.utf16-plain-text")
@@ -166,7 +166,7 @@ public struct ClipboardSnapshot: Equatable, Sendable {
     }
 }
 
-/// Tracks pasteboard writes made by this app so the capture pipeline can skip them (E-5).
+/// Tracks pasteboard writes made by this app so the capture pipeline can skip them.
 public final class OwnWriteTracker {
     public private(set) var lastOwnChangeCount: Int?
 

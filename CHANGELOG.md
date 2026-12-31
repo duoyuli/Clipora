@@ -1,5 +1,25 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.9
+
+### 改进
+
+- 新安装时，呼出 Clipora 的默认快捷键改为 ⌘P，可在「偏好设置 → 通用」里修改。⌘P 在多数应用里是「打印」，Clipora 运行时会占用它，需要用它打印就换一个组合。已保存的快捷键不变。
+- 菜单栏菜单里，「显示 Clipora」的快捷键和其他几项对齐了。
+- 快捷键注册不上时，偏好设置和菜单会直接说明没有生效。
+- 历史记录的数据库文件改名为 `clipora.sqlite`。首次打开新版本时自动改名，记录和设置都会保留。
+
+<details><summary>English</summary>
+
+### Improved
+
+- On new installs, the default shortcut that opens Clipora is now ⌘P. You can change it in Settings → General. ⌘P means Print in most apps and Clipora takes it over while running, so pick another combination if you print with it. A shortcut you already saved stays the same.
+- In the menu bar menu, the shortcut next to Show Clipora now lines up with the others.
+- When the shortcut can't be registered, Settings and the menu now say that it is inactive.
+- The history database is now named `clipora.sqlite`. It is renamed the first time you open this version, and your history and settings are kept.
+
+</details>
+
 ## 2026.12.31.8
 
 ### 改进

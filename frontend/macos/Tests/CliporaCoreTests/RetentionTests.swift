@@ -5,7 +5,7 @@ import SQLite3
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// Unit-level acceptance tests for RETENTION_SPEC §5/§6 (AC-R4–R18, R20–R23, R27).
+/// Retention rules: age, disk quota, cleanup and reclaimed space.
 /// Every store uses an isolated temp data directory under CLIPORA_TEST_ROOT; all times are
 /// controlled via explicit `now:` parameters (no wall-clock sleeps).
 @Suite("Retention rules (AC-R: time, disk quota, reclaim)")
@@ -123,9 +123,9 @@ struct RetentionTests {
         sqliteScalarText(dbPath, "SELECT value FROM prefs WHERE key='preferences'") ?? ""
     }
 
-    // MARK: AC-R4: more than 500 small texts are all kept (no item-count limit)
+    // MARK: more than 500 small texts are all kept (no item-count limit)
 
-    @Test("AC-R4: 600 small texts are never auto-deleted under default 90 days / 5120 MB; 601st kept")
+    @Test("600 small texts are never auto-deleted under default 90 days / 5120 MB; 601st kept")
     func r4_moreThan500SmallTextsRetained() throws {
         try withStore("r4-600") { store, _, _ in
             let defaults = try store.loadPreferences()
@@ -165,9 +165,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R5: time rule alone
+    // MARK: time rule alone
 
-    @Test("AC-R5: only expired unpinned items are deleted (oldest first); pinned expired kept; attachments cleaned")
+    @Test("only expired unpinned items are deleted (oldest first); pinned expired kept; attachments cleaned")
     func r5_timeRuleIndependent() throws {
         try withStore("r5-time", prefs: permissivePrefs()) { store, _, _ in
             let old1 = try saveAttachment(store, hash: "old-att-1", bytes: 2048, at: now.addingTimeInterval(-31 * Self.day - 3))
@@ -214,9 +214,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R6: boundary (strictly greater)
+    // MARK: boundary (strictly greater)
 
-    @Test("AC-R6: exactly D days is kept; D days + 1 second is deleted; boundaries at D=1, D=30, D=3650; pinned kept")
+    @Test("exactly D days is kept; D days + 1 second is deleted; boundaries at D=1, D=30, D=3650; pinned kept")
     func r6_boundaryExactlyAtThreshold() throws {
         for days in [1, 30, 3650] {
             try withStore("r6-days-\(days)", prefs: permissivePrefs()) { store, _, _ in
@@ -237,9 +237,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R7: dedupe refreshes created_at and protects the refreshed card
+    // MARK: dedupe refreshes created_at and protects the refreshed card
 
-    @Test("AC-R7: re-copying identical content refreshes created_at, keeps id/pins/boards, protects it; stale B still deleted")
+    @Test("re-copying identical content refreshes created_at, keeps id/pins/boards, protects it; stale B still deleted")
     func r7_dedupeRefreshesTime() throws {
         try withStore("r7-dedupe", prefs: permissivePrefs()) { store, _, _ in
             let board = try store.createBoard(name: "板", colorHex: "#2FB4FF")
@@ -281,9 +281,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R8: space rule alone, oldest unpinned first
+    // MARK: space rule alone, oldest unpinned first
 
-    @Test("AC-R8: space rule deletes oldest unpinned items until measured usage <= 1 MB; pinned & newest kept")
+    @Test("space rule deletes oldest unpinned items until measured usage <= 1 MB; pinned & newest kept")
     func r8_spaceRuleIndependent() throws {
         try withStore("r8-space", prefs: permissivePrefs()) { store, paths, _ in
             let board = try store.createBoard(name: "钉", colorHex: "#FF6259")
@@ -329,9 +329,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R9: disk usage accounting & exclusions
+    // MARK: disk usage accounting & exclusions
 
-    @Test("AC-R9: diskUsage counts sqlite + wal + shm + attachments only; backups/unknown excluded and untouched")
+    @Test("diskUsage counts sqlite + wal + shm + attachments only; backups/unknown excluded and untouched")
     func r9_diskUsageAccounting() throws {
         try withStore("r9-usage", prefs: permissivePrefs()) { store, paths, dir in
             let att = try saveAttachment(store, hash: "r9-att", bytes: 120 * 1024, at: now.addingTimeInterval(-1 * Self.day))
@@ -340,7 +340,7 @@ struct RetentionTests {
             // Synthetic backups/ (3 MB) and unknown file (2 MB) in the data directory.
             let backupsDir = paths.backupsDirectory.appendingPathComponent("corrupt-test", isDirectory: true)
             try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
-            let backupFile = backupsDir.appendingPathComponent("paste.sqlite")
+            let backupFile = backupsDir.appendingPathComponent("clipora.sqlite")
             try Data(repeating: 0x42, count: 3 * 1024 * 1024).write(to: backupFile)
             let unknownFile = dir.appendingPathComponent("unknown-foreign.bin")
             try Data(repeating: 0x43, count: 2 * 1024 * 1024).write(to: unknownFile)
@@ -396,9 +396,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R10: reclaim space after deletions
+    // MARK: reclaim space after deletions
 
-    @Test("AC-R10: incremental_vacuum + wal_checkpoint(TRUNCATE) shrink DB below quota; integrity ok; auto_vacuum=2")
+    @Test("incremental_vacuum + wal_checkpoint(TRUNCATE) shrink DB below quota; integrity ok; auto_vacuum=2")
     func r10_reclaimAfterDelete() throws {
         try withStore("r10-reclaim", prefs: permissivePrefs()) { store, paths, _ in
             let textBody = String(repeating: "保留规则测试文本", count: 1200) // ~28 KB UTF-8 per text column
@@ -445,29 +445,9 @@ struct RetentionTests {
         }
     }
 
-    @Test("AC-R10: pre-existing non-incremental database is upgraded once (auto_vacuum=2) without data loss")
-    func r10_autoVacuumUpgrade() throws {
-        let tmp = TestSupport.makeTempPaths("r10-upgrade")
-        defer { TestSupport.cleanup(tmp.dir) }
-        do {
-            let store = try SQLiteStore(paths: tmp.paths)
-            _ = try saveText(store, "升级保留", at: TestSupport.date(1))
-            store.close()
-        }
-        // Downgrade the schema DB to auto_vacuum=0 (simulates a pre-1.1 database).
-        sqliteExec(tmp.paths.databaseURL.path, "PRAGMA auto_vacuum = NONE; VACUUM;")
-        #expect(sqliteScalarInt(tmp.paths.databaseURL.path, "PRAGMA auto_vacuum") == 0)
-        let reopened = try SQLiteStore(paths: tmp.paths)
-        defer { reopened.close() }
-        #expect(sqliteScalarInt(tmp.paths.databaseURL.path, "PRAGMA auto_vacuum") == 2)
-        #expect(try reopened.integrityCheck())
-        #expect(try reopened.itemCount() == 1)
-        #expect(try reopened.allItems().first?.plainText == "升级保留")
-    }
+    // MARK: combination and order
 
-    // MARK: AC-R11: combination and order
-
-    @Test("AC-R11: expired set deleted first; space deletion only if still over quota; no duplicates; pinned kept")
+    @Test("expired set deleted first; space deletion only if still over quota; no duplicates; pinned kept")
     func r11_combinationOrder() throws {
         // Case 1: expired release is not enough → oldest fresh unpinned also deleted.
         try withStore("r11-combo-a", prefs: permissivePrefs()) { store, _, _ in
@@ -528,9 +508,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R12: pinned counts toward usage and is never auto-deleted
+    // MARK: pinned counts toward usage and is never auto-deleted
 
-    @Test("AC-R12: pinned large/old items are counted in diskUsage but never deleted; unpinned trimmed")
+    @Test("pinned large/old items are counted in diskUsage but never deleted; unpinned trimmed")
     func r12_pinnedCountedNeverDeleted() throws {
         try withStore("r12-pinned", prefs: permissivePrefs()) { store, _, _ in
             let kb = 1024
@@ -567,9 +547,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R13: pinned itself over quota → no useless clearing
+    // MARK: pinned itself over quota → no useless clearing
 
-    @Test("AC-R13: pinned over quota keeps everything, old unpinned untouched, cause=protectedExceedsQuota; raising clears")
+    @Test("pinned over quota keeps everything, old unpinned untouched, cause=protectedExceedsQuota; raising clears")
     func r13_pinnedExceedsQuotaNoUselessDeletion() throws {
         try withStore("r13-pinned-over", prefs: permissivePrefs()) { store, _, _ in
             let kb = 1024
@@ -641,9 +621,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R14: single oversized card kept
+    // MARK: single oversized card kept
 
-    @Test("AC-R14: a single 1.5 MB card under 1 MB quota is kept with cause=itemExceedsQuota; timers never loop")
+    @Test("a single 1.5 MB card under 1 MB quota is kept with cause=itemExceedsQuota; timers never loop")
     func r14_singleOversizedCardKept() throws {
         try withStore("r14-oversized") { store, _, _ in
             try setPrefs(store, days: 30, quotaMB: 1) // empty history, default setup active
@@ -700,9 +680,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R15: pinned + new over limit; variant where protected fits
+    // MARK: pinned + new over limit; variant where protected fits
 
-    @Test("AC-R15: pinned + new card over quota deletes none of the old unpinned (protectedExceedsQuota); variant deletes 2 oldest")
+    @Test("pinned + new card over quota deletes none of the old unpinned (protectedExceedsQuota); variant deletes 2 oldest")
     func r15_pinnedPlusNewOverLimit() throws {
         // Case 1: protected set (pinned 900 KB + new 300 KB) > 1 MB → old unpinned untouched.
         try withStore("r15-over", prefs: permissivePrefs()) { store, _, _ in
@@ -787,9 +767,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R16: attachments, source files and path validation
+    // MARK: attachments, source files and path validation
 
-    @Test("AC-R16: deleted attachments vanish; source files untouched; dirty attachment paths/symlinks rejected")
+    @Test("deleted attachments vanish; source files untouched; dirty attachment paths/symlinks rejected")
     func r16_attachmentsAndSourceFiles() throws {
         let sourceDir = TestSupport.makeTempDirectory("r16-sources")
         defer { TestSupport.cleanup(sourceDir) }
@@ -888,9 +868,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R17: controlled clock / periodic trigger semantics (unit layer)
+    // MARK: controlled clock / periodic trigger semantics (unit layer)
 
-    @Test("AC-R17: enforceRetention(now:) honors thresholds for periodic triggers; log line has trigger=periodic")
+    @Test("enforceRetention(now:) honors thresholds for periodic triggers; log line has trigger=periodic")
     func r17_controlledClockPeriodic() throws {
         try withStore("r17-clock", prefs: permissivePrefs()) { store, _, _ in
             let board = try store.createBoard(name: "钉", colorHex: "#FF6259")
@@ -910,7 +890,7 @@ struct RetentionTests {
             #expect(keep2.deletedExpired.isEmpty)
             #expect(try store.item(id: candidate.id) != nil)
 
-            // 30 days + 1 second → deleted, log line matches §5.5 format.
+            // 30 days + 1 second → deleted, log line has the documented format.
             let deleted = try store.enforceRetention(now: now.addingTimeInterval(1 * Self.day + 1), trigger: .periodic)
             #expect(deleted.deletedExpired.map(\.id) == [candidate.id])
             #expect(deleted.trigger == .periodic)
@@ -923,9 +903,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R18: startup & restart persistence (store layer)
+    // MARK: startup & restart persistence (store layer)
 
-    @Test("AC-R18: limits persist across reopen; startup check cleans expired + over-quota; second restart no-op")
+    @Test("limits persist across reopen; startup check cleans expired + over-quota; second restart no-op")
     func r18_restartPersistenceAndStartup() throws {
         let tmp = TestSupport.makeTempPaths("r18-restart")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -990,9 +970,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R20: lowering retention days — preview, cancel, confirm
+    // MARK: lowering retention days — preview, cancel, confirm
 
-    @Test("AC-R20: lowering days previews 2 expired unpinned; cancel changes nothing; confirm deletes exactly those")
+    @Test("lowering days previews 2 expired unpinned; cancel changes nothing; confirm deletes exactly those")
     func r20_lowerDaysPreviewConfirmCancel() throws {
         try withStore("r20-days", prefs: permissivePrefs()) { store, _, _ in
             let board = try store.createBoard(name: "钉", colorHex: "#FF6259")
@@ -1073,9 +1053,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R21: lowering quota — preview/cancel/confirm; raising immediately
+    // MARK: lowering quota — preview/cancel/confirm; raising immediately
 
-    @Test("AC-R21: lowering quota to 1 MB confirms; cancel keeps 2048 & 4 cards; confirm trims oldest to <= 1 MB; raise no-confirm")
+    @Test("lowering quota to 1 MB confirms; cancel keeps 2048 & 4 cards; confirm trims oldest to <= 1 MB; raise no-confirm")
     func r21_lowerQuotaPreviewConfirmRaise() throws {
         try withStore("r21-quota", prefs: permissivePrefs()) { store, _, _ in
             let kb = 1024
@@ -1163,9 +1143,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R22: no-confirm changes & invalid inputs
+    // MARK: no-confirm changes & invalid inputs
 
-    @Test("AC-R22: raising days/quota with zero planned deletions applies immediately; invalid input throws and changes nothing")
+    @Test("raising days/quota with zero planned deletions applies immediately; invalid input throws and changes nothing")
     func r22_noConfirmChanges() throws {
         try withStore("r22-noconfirm") { store, _, _ in
             let a = try saveText(store, "一", at: now.addingTimeInterval(-1 * Self.day))
@@ -1247,9 +1227,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R23: apply/clear reclaim, selection cleanup, source-file safety
+    // MARK: apply/clear reclaim, selection cleanup, source-file safety
 
-    @Test("AC-R23: confirmed apply and clearHistory reclaim space, clear selection, keep source files")
+    @Test("confirmed apply and clearHistory reclaim space, clear selection, keep source files")
     func r23_reclaimAndSelection() throws {
         let sourceDir = TestSupport.makeTempDirectory("r23-sources")
         defer { TestSupport.cleanup(sourceDir) }
@@ -1319,9 +1299,9 @@ struct RetentionTests {
         }
     }
 
-    // MARK: AC-R27: clear history (keeps pinned, reclaims, source files safe)
+    // MARK: clear history (keeps pinned, reclaims, source files safe)
 
-    @Test("AC-R27: clearHistory keeps pinned & boards, deletes unpinned + attachments, reclaims, clears selection, source untouched")
+    @Test("clearHistory keeps pinned & boards, deletes unpinned + attachments, reclaims, clears selection, source untouched")
     func r27_clearHistoryReclaimAndSourceSafety() throws {
         let sourceDir = TestSupport.makeTempDirectory("r27-sources")
         defer { TestSupport.cleanup(sourceDir) }

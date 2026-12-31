@@ -2,7 +2,7 @@
 //  SystemScreenInfoProvider.swift
 //  CliporaCore
 //
-//  NSScreen information for the shelf placement (E-13). Global Cocoa coordinates.
+//  NSScreen information for the shelf placement. Global Cocoa coordinates.
 //
 
 import Foundation

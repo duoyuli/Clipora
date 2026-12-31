@@ -296,8 +296,6 @@ struct ClipParserTests {
         #expect(multi.files.allSatisfy { $0.exists && !$0.isDirectory })
         #expect(multi.title == "alpha.txt 等 2 项")
         #expect(multi.plainText == "\(a.path)\n\(b.path)")
-        #expect(multi.filePaths == [a.path, b.path])
-        #expect(multi.fileNames == ["alpha.txt", "beta.pdf"])
         #expect(multi.byteSize == 2053)
         #expect(multi.characterCount == multi.plainText.count)
         #expect(multi.payloadData == nil)
@@ -310,7 +308,7 @@ struct ClipParserTests {
         #expect(legacy.kind == .file)
         #expect(legacy.files.count == 2)
 
-        // Single file with deleted path keeps metadata (E-12)
+        // Single file with deleted path keeps metadata
         let missingPath = dir.appendingPathComponent("gone.txt").path
         let missingSnapshot = TestSupport.snapshot([(.fileURL, Data(URL(fileURLWithPath: missingPath).absoluteString.utf8))])
         let missing = try #require(TestSupport.parse(missingSnapshot))
@@ -348,7 +346,7 @@ struct ClipParserTests {
         #expect(TestSupport.parse(TestSupport.snapshot([(.png, Data("not-a-png".utf8))])) == nil)
     }
 
-    @Test("large text: >1 MB marks truncated preview, >5 MB truncates full text (E-9)")
+    @Test("large text: >1 MB marks truncated preview, >5 MB truncates full text")
     func largeTextLimits() throws {
         let big = String(repeating: "a", count: 1_100_000)
         let clip = try #require(ClipParser.parse(snapshot: TestSupport.textSnapshot(big), source: TestSupport.source(), now: TestSupport.date(0)))
@@ -376,7 +374,7 @@ struct ClipParserTests {
         #expect(ascii.truncated)
     }
 
-    @Test("oversized image attachment is skipped with a log; oversized RTF degrades to plain text (E-9)")
+    @Test("oversized image attachment is skipped with a log; oversized RTF degrades to plain text")
     func oversizedAttachments() throws {
         let png = TestSupport.makePNGData(width: 64, height: 64)
         let smallLimits = CaptureLimits(maxTextBytes: 1_000_000, previewTruncationThresholdBytes: 500_000, previewMaxCharacters: 280, maxTitleCharacters: 40, maxAttachmentBytes: 16, rapidWriteThreshold: 0.5)

@@ -61,244 +61,6 @@ private final class ClickableRowView: NSView {
     override func mouseDown(with event: NSEvent) { onClick?() }
 }
 
-// MARK: - Retention panel
-
-struct RetentionPanelModel {
-    let retentionDays: Int
-    let diskQuotaMB: Int
-    let usageBytes: Int64
-    let totalCount: Int
-    let pinnedCount: Int
-}
-
-/// History limits and usage. Uncommon values are entered through 自定义.
-final class RetentionPanelView: NSStackView {
-    static let dayPresets = [7, 30, 90, 365]
-    static let quotaPresets = [1024, 2048, 5120, 10240]
-
-    let daysPicker: SegmentedPicker
-    let daysCustomRow: SettingsRow
-    let daysCustomField = NSTextField(frame: .zero)
-    let quotaPicker: SegmentedPicker
-    let quotaCustomRow: SettingsRow
-    let quotaCustomField = NSTextField(frame: .zero)
-    private let usage: UsageSummary
-    let clearButton = PillButton(title: L("清除历史…", "Clear History…"), style: .danger)
-
-    var onDaysPresetSelected: ((Int?) -> Void)?
-    var onDaysCustomApply: ((String) -> Void)?
-    var onQuotaPresetSelected: ((Int?) -> Void)?
-    var onQuotaCustomApply: ((String) -> Void)?
-    var onLayoutChanged: (() -> Void)?
-
-    init() {
-        let custom = L("自定义", "Custom")
-        let daysTitle = L("保留时间", "Keep history")
-        let quotaTitle = L("存储上限", "Storage limit")
-        daysPicker = SegmentedPicker(titles: Self.dayPresets.map { $0 == 365 ? L("1 年", "1 year") : L("\($0) 天", "\($0) days") } + [custom],
-                                     label: daysTitle, target: nil, action: nil)
-        quotaPicker = SegmentedPicker(titles: Self.quotaPresets.map(Preferences.formatQuota) + [custom],
-                                      label: quotaTitle, target: nil, action: nil)
-        let daysApply = PillButton(title: L("应用", "Apply"))
-        let quotaApply = PillButton(title: L("应用", "Apply"))
-        daysCustomRow = SettingsRow(title: L("自定义天数", "Custom days"),
-                                    control: Self.customInput(daysCustomField, placeholder: "1–3650", unit: L("天", "days"), button: daysApply))
-        quotaCustomRow = SettingsRow(title: L("自定义上限", "Custom limit"),
-                                     control: Self.customInput(quotaCustomField, placeholder: "1–102400", unit: "MB", button: quotaApply))
-        usage = UsageSummary(title: L("已用空间", "Storage used"), control: clearButton)
-        super.init(frame: .zero)
-
-        orientation = .vertical
-        alignment = .leading
-        spacing = 14
-        detachesHiddenViews = true
-        translatesAutoresizingMaskIntoConstraints = false
-
-        SegmentedPicker.alignColumns([daysPicker, quotaPicker])
-        let limits = SettingsCard([
-            SettingsRow(title: daysTitle, control: daysPicker), daysCustomRow,
-            SettingsRow(title: quotaTitle, control: quotaPicker), quotaCustomRow
-        ])
-        let footnote = SettingsPage.footnote(L("超出后从最旧的内容开始清理，钉起的内容始终保留。", "The oldest items are removed first. Pinned items are always kept."))
-        for view in [SettingsCard([usage]), limits, footnote] {
-            addArrangedSubview(view)
-            view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-        }
-        setCustomSpacing(8, after: limits)
-
-        for (control, selector) in [(daysPicker, #selector(daysChanged)), (quotaPicker, #selector(quotaChanged)),
-                                    (daysCustomField, #selector(daysApplyTapped)), (daysApply, #selector(daysApplyTapped)),
-                                    (quotaCustomField, #selector(quotaApplyTapped)), (quotaApply, #selector(quotaApplyTapped))] as [(NSControl, Selector)] {
-            control.target = self
-            control.action = selector
-        }
-        daysCustomRow.isHidden = true
-        quotaCustomRow.isHidden = true
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    private static func customInput(_ field: NSTextField, placeholder: String, unit: String, button: PillButton) -> NSView {
-        field.isBezeled = true
-        field.bezelStyle = .roundedBezel
-        field.font = Fonts.system(12.5)
-        field.alignment = .right
-        field.placeholderString = placeholder
-        // Return applies; merely leaving the field must not change (or delete) anything.
-        field.cell?.sendsActionOnEndEditing = false
-        field.widthAnchor.constraint(equalToConstant: 84).isActive = true
-        let row = NSStackView(views: [field, makeLabel(unit, font: Fonts.system(12.5), color: Palette.textSecondary), button])
-        row.spacing = 8
-        return row
-    }
-
-    func configure(_ model: RetentionPanelModel) {
-        sync(daysPicker, daysCustomRow, daysCustomField, value: model.retentionDays, presets: Self.dayPresets)
-        sync(quotaPicker, quotaCustomRow, quotaCustomField, value: model.diskQuotaMB, presets: Self.quotaPresets)
-        daysCustomRow.setNote("")
-        quotaCustomRow.setNote("")
-
-        let quotaBytes = Int64(model.diskQuotaMB) * Preferences.bytesPerMB
-        let over = model.usageBytes > quotaBytes
-        usage.configure(
-            used: Preferences.formatBytes(model.usageBytes),
-            limit: Preferences.formatQuota(model.diskQuotaMB),
-            fraction: quotaBytes > 0 ? Double(model.usageBytes) / Double(quotaBytes) : 0,
-            detail: over
-                ? L("已超出上限，请调高上限或手动删除内容", "Over limit. Raise it or delete some items.")
-                : L("共 \(model.totalCount) 条，钉起 \(model.pinnedCount) 条", "\(model.totalCount) items, \(model.pinnedCount) pinned"),
-            over: over)
-    }
-
-    private func sync(_ picker: SegmentedPicker, _ row: SettingsRow, _ field: NSTextField, value: Int, presets: [Int]) {
-        let index = presets.firstIndex(of: value)
-        // A periodic refresh must not close a custom field the user is typing in.
-        if index != nil, field.currentEditor() != nil { return }
-        picker.selectItem(at: index ?? presets.count)
-        row.isHidden = index != nil
-        if index == nil, field.currentEditor() == nil { field.stringValue = "\(value)" }
-    }
-
-    /// Ends custom editing so the next `configure` shows the saved values again.
-    func endEditing() {
-        for field in [daysCustomField, quotaCustomField] where field.currentEditor() != nil {
-            field.abortEditing()
-            window?.makeFirstResponder(nil)
-        }
-    }
-
-    private func beginCustom(_ row: SettingsRow, _ field: NSTextField) {
-        row.setNote("")
-        row.isHidden = false
-        onLayoutChanged?()
-        window?.makeFirstResponder(field)
-    }
-
-    func setDaysError(_ message: String) { showError(message, in: daysCustomRow) }
-    func setQuotaError(_ message: String) { showError(message, in: quotaCustomRow) }
-
-    private func showError(_ message: String, in row: SettingsRow) {
-        row.setNote(message, color: Palette.dangerRed)
-        if !message.isEmpty { row.isHidden = false }
-        onLayoutChanged?()
-    }
-
-    @objc private func daysChanged() {
-        let index = daysPicker.indexOfSelectedItem
-        if index == Self.dayPresets.count { return beginCustom(daysCustomRow, daysCustomField) }
-        endEditing()
-        onDaysPresetSelected?(Self.dayPresets[index])
-    }
-
-    @objc private func quotaChanged() {
-        let index = quotaPicker.indexOfSelectedItem
-        if index == Self.quotaPresets.count { return beginCustom(quotaCustomRow, quotaCustomField) }
-        endEditing()
-        onQuotaPresetSelected?(Self.quotaPresets[index])
-    }
-
-    @objc private func daysApplyTapped() {
-        let text = daysCustomField.stringValue
-        onDaysCustomApply?(text)
-    }
-
-    @objc private func quotaApplyTapped() {
-        let text = quotaCustomField.stringValue
-        onQuotaCustomApply?(text)
-    }
-}
-
-// MARK: - Shortcut conflict banner
-
-private final class PrefsConflictBanner: NSView {
-    private let titleLabel = makeLabel("", font: Fonts.system(13, .semibold), color: Palette.warnOrange, lines: 0)
-    private let messageLabel = makeLabel("", font: Fonts.system(12, .regular), color: Palette.warnOrange, lines: 0)
-    private let buttonsStack = NSStackView()
-    private var onApply: ((KeyCombo) -> Void)?
-    private var alternatives: [KeyCombo] = []
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.borderWidth = 1
-        buttonsStack.orientation = .horizontal
-        buttonsStack.spacing = 8
-        buttonsStack.alignment = .centerY
-        let stack = NSStackView(views: [titleLabel, messageLabel, buttonsStack])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        // Both wrapped labels take the full banner width; buttons are capped so they can never
-        // spill past the banner edge when the window is narrow.
-        titleLabel.setContentCompressionResistancePriority(.required, for: .vertical)
-        messageLabel.setContentCompressionResistancePriority(.required, for: .vertical)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            titleLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            messageLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            buttonsStack.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor)
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        layer?.backgroundColor = NSColor.dynamic(light: NSColor(hex: "#FFF3E0"), dark: NSColor(hex: "#3F2D16")).cgColor
-        layer?.borderColor = NSColor(hex: "#FF9F2E").withAlphaComponent(0.55).cgColor
-    }
-
-    func configure(title: String, message: String, alternatives: [KeyCombo], onApply: @escaping (KeyCombo) -> Void) {
-        self.onApply = onApply
-        titleLabel.stringValue = title
-        messageLabel.stringValue = message
-        buttonsStack.arrangedSubviews.forEach { buttonsStack.removeArrangedSubview($0); $0.removeFromSuperview() }
-        self.alternatives = alternatives
-        for (index, combo) in alternatives.enumerated() {
-            let title = index == 0 ? L("改用 \(combo.displayLabel)（推荐）", "Use \(combo.displayLabel) (suggested)") : L("改用 \(combo.displayLabel)", "Use \(combo.displayLabel)")
-            let button = PillButton(title: title, style: index == 0 ? .primary : .secondary, target: self, action: #selector(altTapped(_:)))
-            button.tag = index
-            buttonsStack.addArrangedSubview(button)
-        }
-        buttonsStack.isHidden = alternatives.isEmpty
-    }
-
-    @objc private func altTapped(_ sender: NSButton) {
-        guard sender.tag >= 0, sender.tag < alternatives.count else { return }
-        onApply?(alternatives[sender.tag])
-    }
-}
-
-// MARK: - Preferences window controller
-
 final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFieldDelegate, NSToolbarDelegate {
     weak var app: CliporaAppController?
 
@@ -326,10 +88,10 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     private var autoUpdateSwitch: NSSwitch?
 
     // Shortcut
-    private var conflictBanner: PrefsConflictBanner?
-    private var recorderRow: SettingsRow?
-    private var recorderButton: PillButton?
-    private(set) var isRecording = false
+    private var shortcutWarning: ShortcutWarningBanner?
+    var recorderRow: SettingsRow?
+    var recorderButton: PillButton?
+    var isRecording = false
 
     // History
     private(set) var retentionPanel: RetentionPanelView?
@@ -340,10 +102,10 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     private var addExcludeButton: PillButton?
     private var excludeList: NSScrollView?
     private var excludeListHeight: NSLayoutConstraint?
-    private(set) var appPicker: NSPopover?
-    private var pickerSearchField: NSTextField?
-    private var pickerList: NSScrollView?
-    private var installedAppsCache: [InstalledAppInfo] = []
+    var appPicker: NSPopover?
+    var pickerSearchField: NSTextField?
+    var pickerList: NSScrollView?
+    var installedAppsCache: [InstalledAppInfo] = []
 
     override init() {
         window = SilentPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 420),
@@ -484,7 +246,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     }
 
     /// Fit the window to the page, keeping its title bar in place.
-    private func finalizePageLayout() {
+    func finalizePageLayout() {
         guard isBuilt else { return }
         rootView.layoutSubtreeIfNeeded()
         let content = NSSize(width: Self.width, height: ceil(pageStack.fittingSize.height) + 40)
@@ -519,8 +281,8 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     // MARK: General page
 
     private func buildGeneralPage() {
-        let banner = PrefsConflictBanner(frame: .zero)
-        conflictBanner = banner
+        let banner = ShortcutWarningBanner(frame: .zero)
+        shortcutWarning = banner
         addToPage(banner)
 
         let prefs = app?.preferences ?? Preferences()
@@ -634,7 +396,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         addToPage(SettingsPage.footnote(L("所有内容只保存在这台 Mac 上。", "Everything stays on this Mac.")))
     }
 
-    private static func listScrollView() -> NSScrollView {
+    static func listScrollView() -> NSScrollView {
         let scroll = NSScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.drawsBackground = false
@@ -751,35 +513,24 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         finalizePageLayout()
     }
 
-    private func refreshShortcut() {
+    func refreshShortcut() {
         guard let app else { return }
-        refreshConflictBanner()
+        refreshShortcutWarning()
         if !isRecording { recorderButton?.title = app.preferences.activation.displayLabel }
     }
 
-    func refreshConflictBanner() {
-        guard let app, let banner = conflictBanner else { return }
-        if let info = app.activeHotkeyConflict {
-            banner.isHidden = false
-            banner.configure(
-                title: L("旧版 Paste 正在运行并占用 \(info.combo.displayLabel)，本应用没有抢占", "Paste is already using \(info.combo.displayLabel)"),
-                message: L("换一个快捷键，或在下方自行录制。", "Pick another shortcut, or record your own below."),
-                alternatives: info.alternatives
-            ) { [weak self] combo in
-                self?.app?.applyAlternativeShortcut(combo)
-                self?.endRecording()
-                self?.refreshAll()
-            }
-        } else if let failure = app.hotkeyFailureMessage {
-            banner.isHidden = false
-            banner.configure(title: L("呼出快捷键 \(app.preferences.activation.displayLabel) 未生效", "Shortcut \(app.preferences.activation.displayLabel) is inactive"), message: failure, alternatives: []) { _ in }
-        } else {
-            banner.isHidden = true
+    private func refreshShortcutWarning() {
+        guard let app, let banner = shortcutWarning else { return }
+        let failure = app.hotkeyFailureMessage
+        banner.isHidden = failure == nil
+        if let failure {
+            let label = app.preferences.activation.displayLabel
+            banner.configure(title: L("呼出快捷键 \(label) 未生效", "Shortcut \(label) is inactive"), message: failure)
         }
         finalizePageLayout()
     }
 
-    private func refreshPrivacy() {
+    func refreshPrivacy() {
         guard let app else { return }
         ignorePasswordsSwitch?.state = app.preferences.ignorePasswords ? .on : .off
         ignoreAutoGenSwitch?.state = app.preferences.ignoreAutoGenerated ? .on : .off
@@ -807,7 +558,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         list.isHidden = rows.isEmpty
     }
 
-    private func rebuildPickerRows() {
+    func rebuildPickerRows() {
         guard let app, let list = pickerList else { return }
         let query = (pickerSearchField?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let rows = installedAppsCache.filter {
@@ -921,7 +672,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         if enabled && app.services.automation.accessibilityStatus == .denied {
             app.showAccessibilitySettings(request: true)
         } else {
-            app.toast.show(enabled ? L("Direct Paste 已开启：双击或按回车直接粘贴", "Direct Paste on. Double-click or press Return to paste.") : L("Direct Paste 已关闭：双击或按回车复制", "Direct Paste off. Double-click or press Return to copy."))
+            app.toast.show(enabled ? L("直接粘贴已开启：双击或按回车直接粘贴", "Direct Paste on. Double-click or press Return to paste.") : L("直接粘贴已关闭：双击或按回车复制", "Direct Paste off. Double-click or press Return to copy."))
         }
         refreshPermissionUI()
         app.refreshShelfState()
@@ -978,295 +729,5 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
 
     @objc private func requestAccessibility(_ sender: Any?) {
         app?.showAccessibilitySettings(request: true)
-    }
-
-    // MARK: Retention actions
-
-    func applyRetentionDays(_ days: Int) {
-        guard let app else { return }
-        let limits = RetentionLimits(retentionDays: days, diskQuotaMB: app.preferences.diskQuotaMB)
-        applyRetentionLimits(limits)
-    }
-
-    func applyDiskQuotaMB(_ mb: Int) {
-        guard let app else { return }
-        let limits = RetentionLimits(retentionDays: app.preferences.retentionDays, diskQuotaMB: mb)
-        applyRetentionLimits(limits)
-    }
-
-    func applyCustomRetentionDays(_ raw: String) {
-        guard app != nil else { return }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = Int(trimmed), Preferences.isValidRetentionDays(value) else {
-            retentionPanel?.setDaysError(Preferences.retentionDaysValidationMessage)
-            finalizePageLayout()
-            return
-        }
-        retentionPanel?.setDaysError("")
-        retentionPanel?.endEditing()
-        applyRetentionDays(value)
-    }
-
-    func applyCustomDiskQuotaMB(_ raw: String) {
-        guard app != nil else { return }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = Int(trimmed), Preferences.isValidDiskQuotaMB(value) else {
-            retentionPanel?.setQuotaError(Preferences.diskQuotaValidationMessage)
-            finalizePageLayout()
-            return
-        }
-        retentionPanel?.setQuotaError("")
-        retentionPanel?.endEditing()
-        applyDiskQuotaMB(value)
-    }
-
-    func applyRetentionLimits(_ newLimits: RetentionLimits) {
-        guard let app else { return }
-        let oldLimits = app.preferences.limits
-        guard newLimits != oldLimits else {
-            refreshAll()
-            finalizePageLayout()
-            return
-        }
-        do {
-            let plan = try app.store.planRetentionChange(to: newLimits, now: Date())
-            if plan.requiresConfirmation {
-                presentRetentionChangeConfirmation(app: app, newLimits: newLimits, plan: plan)
-            } else {
-                let outcome = try app.store.applyRetentionChange(to: newLimits, confirmed: true, now: Date())
-                switch outcome {
-                case .applied(let result):
-                    handleAppliedRetention(app: app, result: result, limits: newLimits)
-                case .confirmationRequired(let freshPlan):
-                    presentRetentionChangeConfirmation(app: app, newLimits: newLimits, plan: freshPlan)
-                }
-            }
-        } catch let error as StoreError {
-            retentionPanel?.setDaysError(error.message)
-            retentionPanel?.setQuotaError(error.message)
-            finalizePageLayout()
-        } catch {
-            app.showRetentionFailureToast(error)
-            refreshAll()
-            finalizePageLayout()
-        }
-    }
-
-    private func presentRetentionChangeConfirmation(app: CliporaAppController, newLimits: RetentionLimits, plan: RetentionPlan) {
-        let old = plan.oldLimits
-        var lines: [String] = []
-        lines.append(L("按新设置将删除 \(plan.itemsToDelete.count) 条未钉起的旧记录，保留 \(plan.keptCount) 条（其中 \(plan.pinnedCount) 条钉起），预计释放 \(Preferences.formatBytes(plan.estimatedFreedBytes))。", "Delete \(plan.itemsToDelete.count) unpinned items and keep \(plan.keptCount) (\(plan.pinnedCount) pinned), freeing about \(Preferences.formatBytes(plan.estimatedFreedBytes))."))
-        lines.append(L("当前占用 \(Preferences.formatBytes(plan.usageNow))，共 \(plan.totalCount) 条。", "Currently using \(Preferences.formatBytes(plan.usageNow)) for \(plan.totalCount) items."))
-        if old.retentionDays != newLimits.retentionDays {
-            lines.append(L("保留天数：\(old.retentionDays) 天 → \(newLimits.retentionDays) 天", "Days to keep: \(old.retentionDays) → \(newLimits.retentionDays)"))
-        }
-        if old.diskQuotaMB != newLimits.diskQuotaMB {
-            lines.append(L("磁盘上限：\(Preferences.formatQuota(old.diskQuotaMB)) → \(Preferences.formatQuota(newLimits.diskQuotaMB))", "Storage limit: \(Preferences.formatQuota(old.diskQuotaMB)) → \(Preferences.formatQuota(newLimits.diskQuotaMB))"))
-        }
-        app.dialogController.presentConfirm(
-            title: L("应用新的保留规则？", "Apply new history limits?"),
-            message: lines.joined(separator: "\n"),
-            confirmLabel: L("清理并应用", "Clean Up and Apply"),
-            cancelLabel: L("取消", "Cancel"),
-            danger: true,
-            onConfirm: { [weak self, weak app] in
-                guard let self, let app else { return }
-                do {
-                    let outcome = try app.store.applyRetentionChange(to: newLimits, confirmed: true, now: Date())
-                    switch outcome {
-                    case .applied(let result):
-                        self.handleAppliedRetention(app: app, result: result, limits: newLimits)
-                    case .confirmationRequired(let freshPlan):
-                        self.presentRetentionChangeConfirmation(app: app, newLimits: newLimits, plan: freshPlan)
-                    }
-                } catch {
-                    app.showRetentionFailureToast(error)
-                    self.refreshAll()
-                    self.finalizePageLayout()
-                }
-            },
-            onCancel: { [weak self] in
-                self?.refreshAll()
-                self?.finalizePageLayout()
-            }
-        )
-    }
-
-    private func handleAppliedRetention(app: CliporaAppController, result: RetentionRunResult, limits: RetentionLimits) {
-        app.reloadPreferencesFromStore()
-        app.resetOverLimitNotification()
-        app.refreshShelfData()
-        refreshAll()
-        finalizePageLayout()
-        if result.deletedCount > 0 {
-            app.showSettingsAppliedToast(result, limits: limits)
-        } else {
-            app.showSettingsUpdatedToast(result, limits: limits)
-        }
-    }
-
-    @objc private func clearHistoryTapped(_ sender: Any?) {
-        guard let app else { return }
-        do {
-            let plan = try app.store.planClearHistory()
-            if !plan.hasAnythingToClear {
-                app.toast.show(plan.confirmationMessage, duration: 3.2)
-                refreshAll()
-                return
-            }
-            app.dialogController.presentConfirm(
-                title: L("清除剪切历史？", "Clear clipboard history?"),
-                message: plan.confirmationMessage,
-                confirmLabel: L("清除", "Clear"),
-                danger: true,
-                onConfirm: { [weak app] in
-                    guard let app else { return }
-                    do {
-                        let result = try app.store.clearHistory()
-                        app.reloadPreferencesFromStore()
-                        app.refreshShelfData()
-                        self.refreshAll()
-                        app.toast.show(result.message, duration: 4.2)
-                    } catch {
-                        app.showRetentionFailureToast(error)
-                    }
-                },
-                onCancel: nil
-            )
-        } catch {
-            app.showRetentionFailureToast(error)
-        }
-    }
-
-    // MARK: Shortcut recording
-
-    private static var recorderNote: String { L("点击右侧，按下新的快捷键", "Click to record a new shortcut") }
-    private static var recordingPrompt: String { L("请按下快捷键…", "Press shortcut…") }
-
-    @objc private func recorderTapped(_ sender: NSButton) {
-        guard !isRecording else { return cancelRecording() }
-        isRecording = true
-        recorderButton?.title = Self.recordingPrompt
-        setRecorderNote(L("按下新的组合键，Esc 取消", "Press a new shortcut, or Esc to cancel"))
-    }
-
-    /// Shows ⌃⌥… while the keys are held, so combinations are visible before the last key.
-    private func showHeldModifiers(_ event: NSEvent) {
-        guard isRecording else { return }
-        let symbols = KeyCombo(event: event).modifierSymbols
-        recorderButton?.title = symbols.isEmpty ? Self.recordingPrompt : symbols + "…"
-    }
-
-    private func setRecorderNote(_ text: String, error: Bool = false) {
-        recorderRow?.setNote(text, color: error ? Palette.dangerRed : Palette.textSecondary)
-        finalizePageLayout()
-    }
-
-    private func endRecording() {
-        guard isRecording else { return }
-        isRecording = false
-        setRecorderNote(Self.recorderNote)
-    }
-
-    func cancelRecording() {
-        guard isRecording else { return }
-        endRecording()
-        refreshShortcut()
-    }
-
-    private func finishRecording(_ event: NSEvent) {
-        guard let app, isRecording else { return }
-        let combo = KeyCombo(event: event)
-        if let error = app.preferences.validateActivation(combo) {
-            // Keep recording so the user can try another combination; the saved key is unchanged.
-            recorderButton?.title = Self.recordingPrompt
-            setRecorderNote(error.message, error: true)
-            return
-        }
-        endRecording()
-        let result = app.applyActivationShortcut(combo)
-        refreshShortcut()
-        if result.status == .failed {
-            setRecorderNote(result.message ?? L("快捷键注册失败，请换一个组合。", "Shortcut unavailable. Try another combination."), error: true)
-        } else {
-            app.toast.show(L("激活快捷键已改为 \(combo.displayLabel)", "Shortcut set to \(combo.displayLabel)"))
-        }
-    }
-
-    // MARK: Rules actions
-
-    @objc private func toggleExcludePicker(_ sender: NSView) {
-        if let appPicker, appPicker.isShown { return appPicker.close() }
-        installedAppsCache = app?.services.installedApps.installedApplications() ?? []
-
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 340))
-        let search = NSSearchField()
-        search.placeholderString = L("搜索应用", "Search apps")
-        search.delegate = self
-        search.translatesAutoresizingMaskIntoConstraints = false
-        let list = Self.listScrollView()
-        content.addSubview(search)
-        content.addSubview(list)
-        NSLayoutConstraint.activate([
-            content.widthAnchor.constraint(equalToConstant: 300), content.heightAnchor.constraint(equalToConstant: 340),
-            search.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            search.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            search.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            list.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
-            list.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
-            list.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
-            list.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8)
-        ])
-        pickerSearchField = search
-        pickerList = list
-        rebuildPickerRows()
-
-        let controller = NSViewController()
-        controller.view = content
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = controller
-        appPicker = popover
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
-        content.window?.makeFirstResponder(search)
-    }
-
-    @objc private func removeExcluded(_ sender: NSButton) {
-        guard let app else { return }
-        let index = sender.tag
-        guard index >= 0, index < app.preferences.excludeApps.count else { return }
-        let removed = app.preferences.excludeApps[index]
-        app.updatePreferences { $0.excludeApps.remove(at: index) }
-        app.toast.show(L("已从排除列表移除「\(removed.name)」，将恢复保存它的历史", "Clipora will record copies from “\(removed.displayName)” again"))
-        refreshPrivacy()
-        finalizePageLayout()
-    }
-
-    private func addExcludedApp(_ info: InstalledAppInfo) {
-        guard let app else { return }
-        if app.preferences.excludeApps.contains(where: { $0.matches(bundleID: info.bundleID, appName: info.name) }) {
-            return
-        }
-        app.updatePreferences {
-            $0.excludeApps.append(ExcludedApp(name: info.name, bundleID: info.bundleID))
-        }
-        app.toast.show(L("已将「\(info.name)」加入排除列表", "Added “\(info.name)” to excluded apps"))
-        refreshPrivacy()
-        finalizePageLayout()
-    }
-
-    @objc private func ignorePasswordsToggled(_ sender: NSSwitch) {
-        let enabled = sender.state == .on
-        app?.updatePreferences { $0.ignorePasswords = enabled }
-    }
-
-    @objc private func ignoreAutoGenToggled(_ sender: NSSwitch) {
-        let enabled = sender.state == .on
-        app?.updatePreferences { $0.ignoreAutoGenerated = enabled }
-    }
-
-    func controlTextDidChange(_ obj: Notification) {
-        guard let field = obj.object as? NSTextField, field === pickerSearchField else { return }
-        rebuildPickerRows()
     }
 }

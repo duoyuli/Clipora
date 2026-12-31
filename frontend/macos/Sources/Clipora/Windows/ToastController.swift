@@ -191,10 +191,5 @@ final class ToastController {
         panel?.orderOut(nil)
     }
 
-    /// Hide only if the currently visible toast belongs to `token` (used by undo timers).
-    func hideIfToken(_ expected: Int) {
-        if token == expected { hide() }
-    }
-
     var currentToken: Int { token }
 }

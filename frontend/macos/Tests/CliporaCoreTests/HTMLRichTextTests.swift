@@ -2,7 +2,7 @@
 //  HTMLRichTextTests.swift
 //  CliporaCoreTests
 //
-//  HTML clipboard support (T13): public.html-only, HTML+plain, legacy Apple HTML, safe pure-Swift
+//  HTML clipboard support: public.html-only, HTML+plain, legacy Apple HTML, safe pure-Swift
 //  parser (no script execution / no network), entities/blocks/styles, privacy/size/dedupe,
 //  RTF persistence across restart, and both pasteboard write-back modes.
 //

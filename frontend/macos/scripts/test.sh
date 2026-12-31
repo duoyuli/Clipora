@@ -1,7 +1,7 @@
 #!/bin/bash
 source "$(dirname "${BASH_SOURCE[0]}")/vm/require-guest.sh" || exit 78
 #
-# scripts/test.sh — isolated test run for Clipora (T3).
+# scripts/test.sh — isolated test run for Clipora.
 #
 # Isolation guarantees:
 #   - Every test store uses a fresh temporary directory under $CLIPORA_TEST_ROOT

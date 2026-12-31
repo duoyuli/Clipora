@@ -11,57 +11,50 @@ struct AppPathsHotkeyTests {
     func dataDirResolution() {
         let defaultPaths = AppPaths.resolve(arguments: ["Clipora"], environment: [:])
         #expect(defaultPaths.dataDir.path == NSHomeDirectory() + "/Library/Application Support/Clipora")
-        #expect(defaultPaths.databaseURL.lastPathComponent == "paste.sqlite")
+        #expect(defaultPaths.databaseURL.lastPathComponent == "clipora.sqlite")
         #expect(defaultPaths.attachmentsDirectory.lastPathComponent == "attachments")
-        #expect(!defaultPaths.dataDir.path.contains("com.wiheads.paste"))
 
-        let envPaths = AppPaths.resolve(arguments: ["Clipora"], environment: ["CLIPORA_DATA_DIR": "/tmp/pn-env-test"])
-        #expect(envPaths.dataDir.path == "/tmp/pn-env-test")
-        #expect(envPaths.databaseURL.path == "/tmp/pn-env-test/paste.sqlite")
-        #expect(envPaths.attachmentsDirectory.path == "/tmp/pn-env-test/attachments")
+        let envPaths = AppPaths.resolve(arguments: ["Clipora"], environment: ["CLIPORA_DATA_DIR": "/tmp/clipora-env-test"])
+        #expect(envPaths.dataDir.path == "/tmp/clipora-env-test")
+        #expect(envPaths.databaseURL.path == "/tmp/clipora-env-test/clipora.sqlite")
+        #expect(envPaths.attachmentsDirectory.path == "/tmp/clipora-env-test/attachments")
 
-        let argPaths = AppPaths.resolve(arguments: ["Clipora", "--data-dir", "/tmp/pn-arg-test"], environment: ["CLIPORA_DATA_DIR": "/tmp/pn-env-test"])
-        #expect(argPaths.dataDir.path == "/tmp/pn-arg-test")
+        let argPaths = AppPaths.resolve(arguments: ["Clipora", "--data-dir", "/tmp/clipora-arg-test"], environment: ["CLIPORA_DATA_DIR": "/tmp/clipora-env-test"])
+        #expect(argPaths.dataDir.path == "/tmp/clipora-arg-test")
 
-        let eqPaths = AppPaths.resolve(arguments: ["Clipora", "--data-dir=/tmp/pn-eq-test"], environment: [:])
-        #expect(eqPaths.dataDir.path == "/tmp/pn-eq-test")
+        let eqPaths = AppPaths.resolve(arguments: ["Clipora", "--data-dir=/tmp/clipora-eq-test"], environment: [:])
+        #expect(eqPaths.dataDir.path == "/tmp/clipora-eq-test")
 
         // Empty env is ignored; missing --data-dir value is ignored.
         let emptyEnv = AppPaths.resolve(arguments: ["Clipora"], environment: ["CLIPORA_DATA_DIR": "   "])
         #expect(emptyEnv.dataDir == AppPaths.defaultDataDir())
-        let missingValue = AppPaths.resolve(arguments: ["Clipora", "--data-dir"], environment: ["CLIPORA_DATA_DIR": "/tmp/pn-env-test"])
-        #expect(missingValue.dataDir.path == "/tmp/pn-env-test")
+        let missingValue = AppPaths.resolve(arguments: ["Clipora", "--data-dir"], environment: ["CLIPORA_DATA_DIR": "/tmp/clipora-env-test"])
+        #expect(missingValue.dataDir.path == "/tmp/clipora-env-test")
         // Tilde expansion
-        let tilde = AppPaths.resolve(arguments: ["Clipora", "--data-dir", "~/pn-tilde-test"], environment: [:])
+        let tilde = AppPaths.resolve(arguments: ["Clipora", "--data-dir", "~/clipora-tilde-test"], environment: [:])
         #expect(tilde.dataDir.path.hasPrefix(NSHomeDirectory()))
-        #expect(tilde.dataDir.lastPathComponent == "pn-tilde-test")
+        #expect(tilde.dataDir.lastPathComponent == "clipora-tilde-test")
     }
 
     @Test("launch options parse --open-prefs and --open-shelf")
     func launchOptions() {
-        let opts = LaunchOptions.parse(arguments: ["Clipora", "--data-dir", "/tmp/pn-launch", "--open-prefs", "--open-shelf"], environment: [:])
-        #expect(opts.dataDir.path == "/tmp/pn-launch")
+        let opts = LaunchOptions.parse(arguments: ["Clipora", "--data-dir", "/tmp/clipora-launch", "--open-prefs", "--open-shelf"], environment: [:])
+        #expect(opts.dataDir.path == "/tmp/clipora-launch")
         #expect(opts.openPrefs)
         #expect(opts.openShelf)
         #expect(opts.paths.dataDir == opts.dataDir)
-        #expect(opts.rawArguments.contains("--open-shelf"))
 
-        let envOnly = LaunchOptions.parse(arguments: ["Clipora"], environment: ["CLIPORA_DATA_DIR": "/tmp/pn-env-launch"])
-        #expect(envOnly.dataDir.path == "/tmp/pn-env-launch")
+        let envOnly = LaunchOptions.parse(arguments: ["Clipora"], environment: ["CLIPORA_DATA_DIR": "/tmp/clipora-env-launch"])
+        #expect(envOnly.dataDir.path == "/tmp/clipora-env-launch")
         #expect(!envOnly.openPrefs)
         #expect(!envOnly.openShelf)
     }
 
     @Test("key combo mapping, display labels and defaults")
     func keyCombos() throws {
-        #expect(KeyCombo.defaultActivation.displayLabel == "⇧⌘V")
-        #expect(KeyCombo.defaultActivation.keyToken == "V")
-        #expect(KeyCombo.defaultActivation.carbonModifiers == Modifier.shift.carbonMask | Modifier.meta.carbonMask)
-        #expect(KeyCombo.defaultActivation.carbonModifiers == UInt32(shiftKey) | UInt32(cmdKey))
-
-        #expect(KeyCombo.conflictAlternatives.map(\.displayLabel) == ["⌥⇧P", "⌥⇧V", "⌃⌥V"])
-        #expect(KeyCombo.firstConflictAlternative.displayLabel == "⌥⇧P")
-        #expect(Preferences().activationAlternatives == KeyCombo.conflictAlternatives)
+        #expect(KeyCombo.defaultActivation.displayLabel == "⌘P")
+        #expect(KeyCombo.defaultActivation.keyCode == UInt32(kVK_ANSI_P))
+        #expect(KeyCombo.defaultActivation.carbonModifiers == UInt32(cmdKey))
 
         // Main keyboard letters/digits/arrows/control keys
         let v = try #require(KeyCombo(key: "v", meta: true))
@@ -116,37 +109,5 @@ struct AppPathsHotkeyTests {
 
         // Modifier-only key code
         #expect(prefs.validateActivation(KeyCombo(keyCode: 55, meta: true)) == .modifierKeyOnly)
-
-        // setActivation throws and retains old value; valid update persists
-        var p = Preferences()
-        #expect(throws: KeyComboValidationError.missingModifier) {
-            try p.setActivation(try #require(KeyCombo(key: "V")))
-        }
-        #expect(p.activation == KeyCombo.defaultActivation)
-        let altP = try #require(KeyCombo(key: "P", shift: true, alt: true))
-        try p.setActivation(altP)
-        #expect(p.activation == altP)
-    }
-
-    @Test("legacy Paste probe is read-only and suggests alternatives on ⇧⌘V only")
-    func legacyConflictInfo() {
-        #expect(LegacyPaste.bundleID == "com.wiheads.paste")
-        #expect(LegacyPaste.defaultActivation == KeyCombo.defaultActivation)
-        // Read-only probe returns a bool without side effects.
-        _ = LegacyPaste.isRunning()
-
-        let conflict = HotkeyConflictInfo.probe(combo: .defaultActivation, legacyPasteRunning: true)
-        #expect(conflict.hasConflict)
-        #expect(conflict.alternatives.map(\.displayLabel) == ["⌥⇧P", "⌥⇧V", "⌃⌥V"])
-        let message = conflict.message ?? ""
-        #expect(message.contains("⇧⌘V"))
-        #expect(message.contains("⌥⇧P"))
-        #expect(message.contains("不会抢占"))
-
-        let notRunning = HotkeyConflictInfo.probe(combo: .defaultActivation, legacyPasteRunning: false)
-        #expect(!notRunning.hasConflict)
-        #expect(notRunning.message == nil)
-        let altCombo = KeyCombo.firstConflictAlternative
-        #expect(!HotkeyConflictInfo.probe(combo: altCombo, legacyPasteRunning: true).hasConflict)
     }
 }

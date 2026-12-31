@@ -4,7 +4,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/vm/require-guest.sh" || exit 78
 # scripts/html-e2e.sh — end-to-end verification of HTML rich-text support against the REAL
 # packaged app process, isolated data directory and uniquely named test pasteboard.
 #
-# Coverage (T13):
+# Coverage:
 #   A. synthetic HTML-only (styled) -> DB richText, public.rtf attachment, readable plain text,
 #      style retained in the stored RTF (bold/italic/underline/colour/font sizes)
 #   B. synthetic HTML + plain text (styled) -> richText, plain/title from HTML readable body,
@@ -20,7 +20,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/vm/require-guest.sh" || exit 78
 #      with style); plain-text mode -> public.utf8-plain-text only (no public.rtf); own-write
 #      marker prevents a duplicate capture by the running app
 #   H. isolation: named pasteboard changeCount advanced, general.changeCount unchanged,
-#      real data dirs absent/unchanged, legacy Paste untouched, no leftover processes
+#      real data dir absent/unchanged, no leftover processes
 #
 # Isolation: temp data dir + uniquely named NSPasteboard ("local.clipora.htmle2e.*") +
 # synthetic samples only. Never writes/clears NSPasteboard.general (read-only changeCount check
@@ -47,12 +47,7 @@ EXE="$APP/Contents/MacOS/Clipora"
 HELPER_SRC="$ROOT/scripts/e2e-helper.swift"
 WRITEBACK_SRC="$ROOT/scripts/html-e2e-writeback.swift"
 OWN_PATTERN="Clipora.app/Contents/MacOS/Clipora"
-LEGACY_PATTERN="/Applications/Paste.app/Contents/MacOS/Paste"
-LEGACY_PLIST_REAL="$HOME/Library/Preferences/com.wiheads.paste.plist"
-LEGACY_CONTAINER="$HOME/Library/Containers/com.wiheads.paste"
-LEGACY_DATA_REAL="$HOME/Library/Application Support/Paste"
 REAL_APP_SUPPORT="$HOME/Library/Application Support/Clipora"
-HOME_APP_SUPPORT="$HOME/Library/Application Support/Clipora"
 PCORE="$ROOT/Sources/CliporaCore"
 
 if [ ! -x "$EXE" ]; then
@@ -63,7 +58,7 @@ fi
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/clipora-htmle2e.XXXXXX")"
 DATA="$TMP_ROOT/data"
-DB="$DATA/paste.sqlite"
+DB="$DATA/clipora.sqlite"
 PB="local.clipora.htmle2e.$(date +%s).$$"
 HELPER="$TMP_ROOT/pbhelper"
 WBHELPER="$TMP_ROOT/wbhelper"
@@ -209,25 +204,6 @@ snapshot_dir() {
     fi
 }
 
-snapshot_real_dirs() {
-    snapshot_dir "$REAL_APP_SUPPORT"
-    if [ "$HOME_APP_SUPPORT" != "$REAL_APP_SUPPORT" ]; then
-        snapshot_dir "$HOME_APP_SUPPORT"
-    fi
-}
-
-legacy_snapshot() {
-    echo "pids=$(pgrep -f "$LEGACY_PATTERN" 2>/dev/null | sort | tr '\n' ' ' || true)"
-    local path
-    for path in "$LEGACY_PLIST_REAL" "$LEGACY_CONTAINER" "$LEGACY_DATA_REAL"; do
-        if [ -e "$path" ]; then
-            echo "$path|$(stat -f '%m' "$path" 2>/dev/null || echo '?')"
-        else
-            echo "$path|ABSENT"
-        fi
-    done
-}
-
 # --- Preconditions -------------------------------------------------------------------------
 if [ -n "$(pgrep -f "$OWN_PATTERN" 2>/dev/null || true)" ]; then
     echo "error: a Clipora process is already running; refusing to interfere" >&2
@@ -261,22 +237,14 @@ if [ -n "${CLIPORA_E2E_WBHELPER_BIN:-}" ]; then
 else
     mkdir -p "$TMP_ROOT/wb"
     cp "$WRITEBACK_SRC" "$TMP_ROOT/wb/main.swift"
-    if ! swiftc -O -o "$WBHELPER" \
-        "$PCORE/Presentation.swift" "$PCORE/AppContract.swift" "$PCORE/Storage/AppPaths.swift" "$PCORE/Clipboard/ClipDisplay.swift" \
-        "$PCORE/Clipboard/ClipParser.swift" "$PCORE/Clipboard/HTMLRichText.swift" "$PCORE/Clipboard/ClipboardCapture.swift" \
-        "$PCORE/Clipboard/ClipboardSnapshot.swift" "$PCORE/Hotkeys.swift" "$PCORE/Models.swift" \
-        "$PCORE/Clipboard/PasteboardWriter.swift" "$PCORE/Storage/SQLiteStore.swift" \
-        "$TMP_ROOT/wb/main.swift" >"$TMP_ROOT/wb-build.log" 2>&1; then
+    if ! find "$PCORE" -name '*.swift' -print0 | xargs -0 swiftc -O -o "$WBHELPER" "$TMP_ROOT/wb/main.swift" >"$TMP_ROOT/wb-build.log" 2>&1; then
         tail -n 40 "$TMP_ROOT/wb-build.log" >&2
         fail "failed to compile $WRITEBACK_SRC against CliporaCore"
     fi
 fi
 pass "isolated helpers built"
 
-LEGACY_RUNNING_BEFORE="$(pgrep -f "$LEGACY_PATTERN" 2>/dev/null | tr '\n' ' ' || true)"
-echo "==> Legacy Paste PIDs before: ${LEGACY_RUNNING_BEFORE:-<none>}"
-BEFORE_LEGACY="$(legacy_snapshot)"
-BEFORE_REAL="$(snapshot_real_dirs)"
+BEFORE_REAL="$(snapshot_dir "$REAL_APP_SUPPORT")"
 BEFORE_GENERAL="$(hb general-changecount)"
 BEFORE_NAMED="$(hb changecount "$PB")"
 echo "==> Isolation baseline: general.changeCount=$BEFORE_GENERAL named[$PB].changeCount=$BEFORE_NAMED"
@@ -361,18 +329,12 @@ assert_not_contains "$SUMMARY_HTML" "HTML_ONLY_HEAD_SENTINEL" "head/title text n
 assert_not_contains "$SUMMARY_HTML" "HTML_IMG_SENTINEL" "img alt/src never enters stored RTF"
 assert_log_contains "$APP_LOG" "capture: kind=richText" "app log records richText capture"
 
-# Environment-aware hotkey check: legacy Paste running -> conflict reported and ⇧⌘V not stolen;
-# clean environment (fresh VM without /Applications/Paste.app) -> no conflict/failure log.
-# The app logs only hotkey conflict/failure (never success), so absence of both is the evidence.
-if [ -n "$LEGACY_RUNNING_BEFORE" ]; then
-    wait_log_contains "$APP_LOG" "hotkey ⇧⌘V not registered — legacy Paste conflict" "hotkey conflict with running legacy Paste reported (not stolen)"
-else
-    sleep 0.6
-    if grep -Fq -- "legacy Paste conflict" "$APP_LOG" || grep -Fq -- "hotkey ⇧⌘V failed" "$APP_LOG"; then
-        fail "clean environment without legacy Paste: unexpected hotkey conflict/failure in app log"
-    fi
-    pass "no legacy Paste running: ⇧⌘V registered without conflict or failure (no conflict/failure log)"
+# The app logs a shortcut only when it could not be registered.
+sleep 0.6
+if grep -Eq "hotkey .* (failed|invalid)" "$APP_LOG"; then
+    fail "the default shortcut could not be registered"
 fi
+pass "the default shortcut registered without a failure in the log"
 
 # HTML + plain text (styled): plain/title come from HTML readable body, style retained.
 hb write-html "$PB" "$SAMPLE_DIR/html-plus-plain.html" --plain "$SAMPLE_DIR/html-plus-plain.plain" >/dev/null
@@ -527,19 +489,11 @@ else
 fi
 assert_eq "$(hb general-changecount)" "$BEFORE_GENERAL" "NSPasteboard.general.changeCount unchanged for entire html-e2e run"
 
-AFTER_REAL="$(snapshot_real_dirs)"
+AFTER_REAL="$(snapshot_dir "$REAL_APP_SUPPORT")"
 if [ "$BEFORE_REAL" = "$AFTER_REAL" ]; then
-    pass "real data directories absent/untouched: $REAL_APP_SUPPORT ; $HOME_APP_SUPPORT"
+    pass "real data directory absent/untouched: $REAL_APP_SUPPORT"
 else
     fail "real data directory changed during html-e2e"
-fi
-
-AFTER_LEGACY="$(legacy_snapshot)"
-if [ "$BEFORE_LEGACY" = "$AFTER_LEGACY" ]; then
-    pass "legacy Paste PID / container / plist / data unchanged ($(printf '%s' "$BEFORE_LEGACY" | head -n 1))"
-else
-    printf '%s\n' "--- before ---" "$BEFORE_LEGACY" "--- after ---" "$AFTER_LEGACY" >&2
-    fail "legacy Paste state changed during html-e2e"
 fi
 
 hb clear "$PB"

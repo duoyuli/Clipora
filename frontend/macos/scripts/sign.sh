@@ -1,8 +1,8 @@
 #!/bin/bash
 # Signs an app bundle: scripts/sign.sh <path to .app>
 #
-# With a self-signed certificate every build is the same app to macOS, so the permission for Direct
-# Paste survives updates. It is shared with Janus and read from CLIPORA_SIGNING_DIR (janus-signing.p12
+# With a self-signed certificate every build is the same app to macOS, so the permission to paste
+# into other apps survives updates. It is shared with Janus and read from CLIPORA_SIGNING_DIR (janus-signing.p12
 # and janus-signing.password). It lives in a temporary keychain only while signing; the login keychain
 # is not changed. Without a certificate the app is signed ad hoc and each update needs permission again.
 set -euo pipefail

@@ -2,9 +2,9 @@
 //  GlobalHotkeyTests.swift
 //  ServicesTests
 //
-//  Conflict/invalid branches use injected closures and a fake Carbon bridge. The harmless
+//  The failure paths use a fake Carbon bridge. The harmless
 //  real registration test uses a synthetic ⌃⌥⇧⌘F18 combo and always unregisters afterwards;
-//  no key events are synthesized and the legacy Paste app is never touched.
+//  no key events are synthesized.
 //
 
 import Foundation
@@ -47,7 +47,7 @@ final class FakeHotkeyBridge: HotkeyCarbonBridge {
     }
 }
 
-@Suite("Global hotkey service (Carbon + conflict probe)")
+@Suite("Global hotkey service (Carbon)")
 struct GlobalHotkeyTests {
     private let harmlessCombo = KeyCombo(keyCode: 79, meta: true, shift: true, alt: true, ctrl: true) // ⌃⌥⇧⌘F18
     private let altCombo = KeyCombo(keyCode: UInt32(kVK_ANSI_P), shift: true, alt: true)            // ⌥⇧P
@@ -55,13 +55,12 @@ struct GlobalHotkeyTests {
     @Test("validator paths: invalid combos return .invalid with Chinese message and touch nothing")
     func invalidCombos() {
         let bridge = FakeHotkeyBridge()
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { false }, bridge: bridge)
+        let service = CarbonGlobalHotkeyService(bridge: bridge)
 
         let missingModifier = KeyCombo(keyCode: UInt32(kVK_ANSI_P), shift: true)
         let r1 = service.register(missingModifier) {}
         #expect(r1.status == .invalid)
         #expect(r1.message?.contains("修饰键") == true)
-        #expect(r1.isRegistered == false)
 
         let modifierKeyOnly = KeyCombo(keyCode: 55, meta: true)
         let r2 = service.register(modifierKeyOnly) {}
@@ -78,48 +77,15 @@ struct GlobalHotkeyTests {
         #expect(bridge.installCalls == 0)
     }
 
-    @Test("legacy Paste running + ⇧⌘V returns conflict with alternatives and never registers")
-    func legacyConflictDoesNotRegister() {
+    @Test("the default ⌘P registers (fake bridge, no real registration)")
+    func defaultCombo() {
         let bridge = FakeHotkeyBridge()
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { true }, bridge: bridge)
-
-        let info = service.probeConflict(for: .defaultActivation)
-        #expect(info.hasConflict)
-        #expect(info.legacyPasteRunning)
-        #expect(info.alternatives == KeyCombo.conflictAlternatives)
-        #expect(info.alternatives.map(\.displayLabel) == ["⌥⇧P", "⌥⇧V", "⌃⌥V"])
-
-        let result = service.register(.defaultActivation) {}
-        #expect(result.status == .conflict)
-        #expect(result.isRegistered == false)
-        let conflict = result.conflict
-        #expect(conflict?.hasConflict == true)
-        #expect(conflict?.alternatives.first == KeyCombo.firstConflictAlternative)
-        #expect(result.message?.contains("旧版 Paste") == true)
-        #expect(result.message?.contains("⌥⇧P") == true)
-
-        // No Carbon call at all: no handler installed, no hotkey registered, no unregister.
-        #expect(bridge.registerCalls.isEmpty)
-        #expect(bridge.installCalls == 0)
-        #expect(bridge.unregisterCalls == 0)
-        #expect(service.currentCombo == nil)
-
-        // A non-⇧⌘V combo while legacy runs is not a conflict.
-        let alternativeInfo = service.probeConflict(for: altCombo)
-        #expect(alternativeInfo.hasConflict == false)
-        #expect(alternativeInfo.message == nil)
-    }
-
-    @Test("legacy not running: ⇧⌘V is not flagged as conflict (fake bridge, no real registration)")
-    func legacyNotRunningDefaultCombo() {
-        let bridge = FakeHotkeyBridge()
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { false }, bridge: bridge)
-        #expect(service.probeConflict(for: .defaultActivation).hasConflict == false)
+        let service = CarbonGlobalHotkeyService(bridge: bridge)
         let result = service.register(.defaultActivation) {}
         #expect(result.status == .registered)
         #expect(service.currentCombo == .defaultActivation)
         #expect(bridge.registerCalls.count == 1)
-        #expect(bridge.registerCalls[0].keyCode == UInt32(kVK_ANSI_V))
+        #expect(bridge.registerCalls[0].keyCode == UInt32(kVK_ANSI_P))
         #expect(bridge.registerCalls[0].modifiers == KeyCombo.defaultActivation.carbonModifiers)
         service.unregister()
         #expect(service.currentCombo == nil)
@@ -129,7 +95,7 @@ struct GlobalHotkeyTests {
     @Test("harmless combo registers, handler fires with id, re-register replaces, unregister cleans up")
     func registerTriggerReplaceUnregister() {
         let bridge = FakeHotkeyBridge()
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { false }, bridge: bridge)
+        let service = CarbonGlobalHotkeyService(bridge: bridge)
 
         var firstFires = 0
         let first = service.register(harmlessCombo) { firstFires += 1 }
@@ -178,10 +144,10 @@ struct GlobalHotkeyTests {
     }
 
     @MainActor
-    @Test("invalid/conflict/failed replacement keeps an existing registration and its handler")
+    @Test("invalid/failed replacement keeps an existing registration and its handler")
     func failedReplacementKeepsOld() {
         let bridge = FakeHotkeyBridge()
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { false }, bridge: bridge)
+        let service = CarbonGlobalHotkeyService(bridge: bridge)
         var fires = 0
         #expect(service.register(harmlessCombo) { fires += 1 }.status == .registered)
         let oldID = bridge.registerCalls[0].id
@@ -205,27 +171,11 @@ struct GlobalHotkeyTests {
         #expect(bridge.removeHandlerCalls == 2)
     }
 
-    @Test("legacy conflict while another combo is registered keeps the old registration")
-    func conflictKeepsOldRegistration() {
-        let bridge = FakeHotkeyBridge()
-        var legacyRunning = false
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { legacyRunning }, bridge: bridge)
-        #expect(service.register(altCombo) {}.status == .registered)
-        #expect(service.currentCombo == altCombo)
-        legacyRunning = true
-        let result = service.register(.defaultActivation) {}
-        #expect(result.status == .conflict)
-        #expect(service.currentCombo == altCombo)
-        #expect(bridge.registerCalls.count == 1)
-        #expect(bridge.unregisterCalls == 0)
-        service.unregister()
-    }
-
     @Test("handler install failure and hotkey register failure surface .failed")
     func carbonFailurePaths() {
         let bridge = FakeHotkeyBridge()
         bridge.installResult = false
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { false }, bridge: bridge)
+        let service = CarbonGlobalHotkeyService(bridge: bridge)
         let installFail = service.register(harmlessCombo) {}
         #expect(installFail.status == .failed)
         #expect(installFail.message?.contains("事件处理器") == true)
@@ -234,7 +184,7 @@ struct GlobalHotkeyTests {
 
         let bridge2 = FakeHotkeyBridge()
         bridge2.registerStatus = OSStatus(-50)
-        let service2 = CarbonGlobalHotkeyService(legacyRunningProvider: { false }, bridge: bridge2)
+        let service2 = CarbonGlobalHotkeyService(bridge: bridge2)
         let regFail = service2.register(harmlessCombo) {}
         #expect(regFail.status == .failed)
         #expect(regFail.message?.contains("错误码 -50") == true)
@@ -245,15 +195,11 @@ struct GlobalHotkeyTests {
     @MainActor
     @Test("real Carbon registration of a harmless combo succeeds and cleans up")
     func realCarbonHarmlessRegistration() {
-        // Only runs when legacy Paste is not running; on this machine it is running, so use an
-        // injected legacyRunningProvider that reports false. The combo is not ⇧⌘V, so the
-        // conflict policy is not bypassed and the legacy app is unaffected either way.
-        let service = CarbonGlobalHotkeyService(legacyRunningProvider: { false })
+        let service = CarbonGlobalHotkeyService()
         defer { service.unregister() }
         let combo = KeyCombo(keyCode: 79, meta: true, shift: true, alt: true, ctrl: true) // ⌃⌥⇧⌘F18
         let result = service.register(combo) {}
         #expect(result.status == .registered)
-        #expect(result.isRegistered)
         #expect(service.currentCombo == combo)
         service.unregister()
         #expect(service.currentCombo == nil)

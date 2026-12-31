@@ -12,13 +12,13 @@ Requires Apple silicon and macOS 14 or later
 
 </div>
 
-Clipora remembers the text, links, images and files you copy. Press **⇧⌘V** (customizable) in any app to open your history, pick an item with the arrow keys and press Return to paste it.
+Clipora remembers the text, links, images and files you copy. Press **⌘P** (customizable) in any app to open your history, pick an item with the arrow keys and press Return to paste it.
 
 ## What it’s good for
 
 **Filling in forms without switching back and forth**
 
-A shipping form wants a name, phone number and address. Copy all three from the chat, switch to the form, then press **⇧⌘V** in each field and pick the one you need. The order you copied them in doesn’t matter.
+A shipping form wants a name, phone number and address. Copy all three from the chat, switch to the form, then press **⌘P** in each field and pick the one you need. The order you copied them in doesn’t matter.
 
 **Getting back something you just copied over**
 
@@ -59,7 +59,7 @@ Right-click the card and choose **Paste as Plain Text** to drop the fonts and co
 
 | Action | Keys |
 | --- | --- |
-| Open history | **⇧⌘V** (customizable) |
+| Open history | **⌘P** (customizable) |
 | Select | **←** **→** |
 | Paste the selected item | **Return** |
 | Quick Look | **Space** |

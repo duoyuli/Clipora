@@ -4,7 +4,7 @@
 //
 //  SystemPasteboardWriting implementation. Writes via PasteboardWriter to an NSPasteboard
 //  (default NSPasteboard.general) and records own writes on the shared clipboard monitor so the
-//  capture pipeline skips them (E-5). Tests inject a named pasteboard and a monitor on it.
+//  capture pipeline skips them. Tests inject a named pasteboard and a monitor on it.
 //
 
 import Foundation

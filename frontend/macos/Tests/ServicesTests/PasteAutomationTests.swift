@@ -60,7 +60,7 @@ struct PasteAutomationTests {
         #expect(service.simulatePasteKeystroke(to: ServicesTestSupport.textEdit.pid, stillValid: { true }) == false)
         #expect(poster.events.isEmpty)
 
-        // User grants permission at runtime: no restart needed, next check is granted (AC-28).
+        // User grants permission at runtime: no restart needed, next check is granted.
         trusted = true
         #expect(service.accessibilityStatus == .granted)
         let simulated = service.simulatePasteKeystroke(to: ServicesTestSupport.textEdit.pid, stillValid: { true })
@@ -80,7 +80,7 @@ struct PasteAutomationTests {
         #expect(poster.pids.allSatisfy { $0 == ServicesTestSupport.textEdit.pid })
         #expect(trustChecks >= 4)
 
-        // Revoked permission at runtime: stops immediately (AC-27).
+        // Revoked permission at runtime: stops immediately.
         trusted = false
         #expect(service.simulatePasteKeystroke(to: ServicesTestSupport.textEdit.pid, stillValid: { true }) == false)
         #expect(poster.events.count == 2)

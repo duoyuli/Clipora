@@ -217,12 +217,6 @@ final class ShelfWindowController {
         panel.orderOut(nil)
     }
 
-    func refreshAfterPreferencesChange() {
-        shelfView.refreshHints()
-        shelfView.refreshConflictBar()
-        shelfView.reloadData(preferredSelection: shelfView.selectedID, persist: false, resetScroll: false)
-    }
-
     // MARK: Mouse dismissal
 
     /// Only a click made after the shelf appeared and outside its frame dismisses it.

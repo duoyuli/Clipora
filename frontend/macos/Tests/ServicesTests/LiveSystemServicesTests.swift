@@ -2,8 +2,7 @@
 //  LiveSystemServicesTests.swift
 //  ServicesTests
 //
-//  Verifies the composition root returns the complete 8-service graph with the shared clipboard
-//  monitor / own-write tracking wiring. No general pasteboard writes, no registration, no prompts.
+//  LiveSystemServices wires every service to one clipboard monitor and own-write tracker. No general pasteboard writes, no registration, no prompts.
 //
 
 import Foundation
@@ -11,15 +10,12 @@ import AppKit
 import Testing
 @testable import CliporaCore
 
-@Suite("LiveSystemServicesFactory")
+@Suite("LiveSystemServices")
 struct LiveSystemServicesTests {
 
-    @Test("makeSystemServices returns all seven live services wired to one clipboard monitor")
+    @Test("all seven live services are created, wired to one clipboard monitor")
     func fullGraph() {
-        let factory = LiveSystemServicesFactory()
-        let services = factory.makeSystemServices()
-
-        #expect(services is LiveSystemServices)
+        let services = LiveSystemServices()
         #expect(services.clipboard is SystemClipboardMonitor)
         #expect(services.hotkeys is CarbonGlobalHotkeyService)
         #expect(services.automation is SystemPasteAutomation)
@@ -43,33 +39,12 @@ struct LiveSystemServicesTests {
         }
         #expect(writer.clipboard as? SystemClipboardMonitor === monitor)
         #expect(writer.pasteboard == NSPasteboard.general) // reference only, no write/clear
-
-        // Subsequent calls return the same cached graph (one monitor for the process).
-        let again = factory.makeSystemServices()
-        #expect(again as AnyObject === services as AnyObject)
     }
 
-    @Test("factory accepts injected legacyRunningProvider for conflict wiring")
-    func injectedLegacyProvider() {
-        let factory = LiveSystemServicesFactory(legacyRunningProvider: { true })
-        let services = factory.makeSystemServices()
-        let info = services.hotkeys.probeConflict(for: .defaultActivation)
-        #expect(info.hasConflict)
-        let result = services.hotkeys.register(.defaultActivation) {}
-        #expect(result.status == .conflict)
-        #expect(result.conflict?.alternatives == KeyCombo.conflictAlternatives)
-        #expect(services.hotkeys.currentCombo == nil)
-    }
-
-    @Test("test-only pasteboardName routes monitor and writer to a named pasteboard, never .general")
+    @Test("monitor and writer use the pasteboard they are given, never .general")
     func testPasteboardRouting() {
         let named = TestNamedPasteboard("factory-route")
-        let factory = LiveSystemServicesFactory(
-            pasteboardName: named.name.rawValue,
-            legacyRunningProvider: { false }
-        )
-        #expect(factory.pasteboardName == named.name.rawValue)
-        let services = factory.makeSystemServices()
+        let services = LiveSystemServices(pasteboard: named.pasteboard)
         guard let writer = services.pasteboard as? SystemPasteboardWriter,
               let monitor = services.clipboard as? SystemClipboardMonitor else {
             Issue.record("unexpected service implementations")
@@ -99,25 +74,9 @@ struct LiveSystemServicesTests {
         monitor.stop()
     }
 
-    @Test("blank pasteboardName behaves like the contract initializer (.general, read-only reference)")
-    func blankPasteboardNameFallsBackToGeneral() {
-        let factory = LiveSystemServicesFactory(
-            pasteboardName: "   ",
-            legacyRunningProvider: { false }
-        )
-        #expect(factory.pasteboardName == nil)
-        let services = factory.makeSystemServices()
-        guard let writer = services.pasteboard as? SystemPasteboardWriter else {
-            Issue.record("unexpected service implementation")
-            return
-        }
-        #expect(writer.pasteboard == NSPasteboard.general)
-    }
-
     @Test("live harness services expose read-only info without touching user state")
     func readOnlyHarness() {
-        let factory = LiveSystemServicesFactory(legacyRunningProvider: { false })
-        let services = factory.makeSystemServices()
+        let services = LiveSystemServices()
         // Screens are real NSScreen data.
         #expect(services.screens.screens().isEmpty == false)
         // Launch at login is only read, never toggled on the live backend in tests.

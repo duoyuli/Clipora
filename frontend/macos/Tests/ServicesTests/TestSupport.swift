@@ -2,7 +2,7 @@
 //  TestSupport.swift
 //  ServicesTests
 //
-//  Isolation helpers for T5 services tests:
+//  Isolation helpers for the services tests:
 //  - Temporary directories under CLIPORA_TEST_ROOT (set by scripts/test.sh).
 //  - Uniquely named NSPasteboards under "local.clipora.test.*" only — never .general.
 //  - Injectable fakes for permissions / events / login items so no real user state is touched.

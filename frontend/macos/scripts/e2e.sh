@@ -15,7 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/vm/require-guest.sh" || exit 78
 #      evicted attachment files removed
 #   G. terminate + restart on the same data dir -> cards/order/boards/pins/prefs persist
 #   H. isolation: named pasteboard changeCount advanced, general.changeCount unchanged,
-#      no leftover processes, real data dir absent/unchanged, legacy Paste untouched
+#      no leftover processes, real data dir absent/unchanged
 #
 # Isolation: temp data dir + uniquely named NSPasteboard ("local.clipora.e2e.*") + synthetic
 # samples only. Never writes/clears NSPasteboard.general (read-only changeCount check only),
@@ -23,8 +23,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/vm/require-guest.sh" || exit 78
 # only terminates its own PID (never pkill), removes its temp dir on exit.
 #
 # The test-only launch switch `--test-pasteboard <name>` is parsed in ServicesBootstrap and
-# routes the clipboard monitor + pasteboard writer inside LiveSystemServicesFactory to that
-# named pasteboard; default remains NSPasteboard.general.
+# routes the clipboard monitor and pasteboard writer to that named pasteboard; default remains NSPasteboard.general.
 #
 # Prebuilt helper (optional, for machines without a Swift toolchain):
 #   CLIPORA_E2E_HELPER_BIN=/path/to/pbhelper
@@ -42,12 +41,7 @@ EXE="$APP/Contents/MacOS/Clipora"
 HELPER_SRC="$ROOT/scripts/e2e-helper.swift"
 DB_HELPER="$ROOT/scripts/e2e-db.py"
 OWN_PATTERN="Clipora.app/Contents/MacOS/Clipora"
-LEGACY_PATTERN="/Applications/Paste.app/Contents/MacOS/Paste"
-LEGACY_PLIST_REAL="$HOME/Library/Preferences/com.wiheads.paste.plist"
-LEGACY_CONTAINER="$HOME/Library/Containers/com.wiheads.paste"
-LEGACY_DATA_REAL="$HOME/Library/Application Support/Paste"
 REAL_APP_SUPPORT="$HOME/Library/Application Support/Clipora"
-HOME_APP_SUPPORT="$HOME/Library/Application Support/Clipora"
 
 if [ ! -x "$EXE" ]; then
     echo "error: $APP not built; run scripts/build.sh first" >&2
@@ -64,7 +58,7 @@ fi
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/clipora-e2e.XXXXXX")"
 DATA="$TMP_ROOT/data"
-DB="$DATA/paste.sqlite"
+DB="$DATA/clipora.sqlite"
 PB="local.clipora.e2e.$(date +%s).$$"
 HELPER="$TMP_ROOT/pbhelper"
 APP_PID=""
@@ -204,25 +198,6 @@ snapshot_dir() {
     fi
 }
 
-snapshot_real_dirs() {
-    snapshot_dir "$REAL_APP_SUPPORT"
-    if [ "$HOME_APP_SUPPORT" != "$REAL_APP_SUPPORT" ]; then
-        snapshot_dir "$HOME_APP_SUPPORT"
-    fi
-}
-
-legacy_snapshot() {
-    echo "pids=$(pgrep -f "$LEGACY_PATTERN" 2>/dev/null | sort | tr '\n' ' ' || true)"
-    local path
-    for path in "$LEGACY_PLIST_REAL" "$LEGACY_CONTAINER" "$LEGACY_DATA_REAL"; do
-        if [ -e "$path" ]; then
-            echo "$path|$(stat -f '%m' "$path" 2>/dev/null || echo '?')"
-        else
-            echo "$path|ABSENT"
-        fi
-    done
-}
-
 snapshot_db() {
     q "SELECT id||'|'||kind||'|'||printf('%.6f',created_at)||'|'||title||'|'||COALESCE(url,'') FROM items ORDER BY created_at DESC, rowid DESC;"
     echo "--boards"
@@ -254,10 +229,7 @@ elif ! swiftc -O -o "$HELPER" "$HELPER_SRC" >"$TMP_ROOT/helper-build.log" 2>&1; 
     fail "failed to compile $HELPER_SRC"
 fi
 
-LEGACY_RUNNING_BEFORE="$(pgrep -f "$LEGACY_PATTERN" 2>/dev/null | tr '\n' ' ' || true)"
-echo "==> Legacy Paste PIDs before: ${LEGACY_RUNNING_BEFORE:-<none>}"
-BEFORE_LEGACY="$(legacy_snapshot)"
-BEFORE_REAL="$(snapshot_real_dirs)"
+BEFORE_REAL="$(snapshot_dir "$REAL_APP_SUPPORT")"
 BEFORE_GENERAL="$(hb general-changecount)"
 BEFORE_NAMED="$(hb changecount "$PB")"
 echo "==> Isolation baseline: general.changeCount=$BEFORE_GENERAL named[$PB].changeCount=$BEFORE_NAMED"
@@ -316,19 +288,12 @@ if [ -n "$SRC_NAME" ]; then pass "captured source app recorded ('$SRC_NAME', bun
 for kind in text link image richText file; do
     wait_log_contains "$APP_LOG" "capture: kind=$kind" "app log records $kind capture"
 done
-if [ -n "$LEGACY_RUNNING_BEFORE" ]; then
-    # Legacy Paste is running: the app must report the conflict and must not steal ⇧⌘V.
-    wait_log_contains "$APP_LOG" "hotkey ⇧⌘V not registered — legacy Paste conflict" "hotkey conflict with running legacy Paste reported (not stolen)"
-else
-    # Clean environment (e.g. fresh VM without /Applications/Paste.app): no conflict is expected.
-    # The app only logs hotkey conflict/failure (never success), so the equivalent evidence is the
-    # absence of both after startup; ⇧⌘V registers normally and is not blocked.
-    sleep 0.6
-    if grep -Fq -- "legacy Paste conflict" "$APP_LOG" || grep -Fq -- "hotkey ⇧⌘V failed" "$APP_LOG"; then
-        fail "clean environment without legacy Paste: unexpected hotkey conflict/failure in app log"
-    fi
-    pass "no legacy Paste running: ⇧⌘V registered without conflict or failure (no conflict/failure log)"
+# The app logs a shortcut only when it could not be registered.
+sleep 0.6
+if grep -Eq "hotkey .* (failed|invalid)" "$APP_LOG"; then
+    fail "the default shortcut could not be registered"
 fi
+pass "the default shortcut registered without a failure in the log"
 
 NAMED_AFTER_A="$(hb changecount "$PB")"
 if [ "$NAMED_AFTER_A" -gt "$BEFORE_NAMED" ]; then
@@ -468,19 +433,11 @@ else
 fi
 assert_eq "$(hb general-changecount)" "$BEFORE_GENERAL" "NSPasteboard.general.changeCount unchanged for entire e2e run"
 
-AFTER_REAL="$(snapshot_real_dirs)"
+AFTER_REAL="$(snapshot_dir "$REAL_APP_SUPPORT")"
 if [ "$BEFORE_REAL" = "$AFTER_REAL" ]; then
-    pass "real data directories absent/untouched: $REAL_APP_SUPPORT ; $HOME_APP_SUPPORT"
+    pass "real data directory absent/untouched: $REAL_APP_SUPPORT"
 else
     fail "real data directory changed during e2e"
-fi
-
-AFTER_LEGACY="$(legacy_snapshot)"
-if [ "$BEFORE_LEGACY" = "$AFTER_LEGACY" ]; then
-    pass "legacy Paste PID / container / plist / data unchanged ($(printf '%s' "$BEFORE_LEGACY" | head -n 1))"
-else
-    printf '%s\n' "--- before ---" "$BEFORE_LEGACY" "--- after ---" "$AFTER_LEGACY" >&2
-    fail "legacy Paste state changed during e2e"
 fi
 
 hb clear "$PB"

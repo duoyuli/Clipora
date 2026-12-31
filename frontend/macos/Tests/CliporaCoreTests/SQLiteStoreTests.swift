@@ -24,6 +24,41 @@ struct SQLiteStoreTests {
         return try store.save(clip, now: TestSupport.date(t)).item
     }
 
+    // MARK: Database renamed after 2026.12.31.8
+
+    @Test("a database under the old name is renamed once, unsaved WAL pages and preferences included")
+    func oldDatabaseName() throws {
+        let tmp = TestSupport.makeTempPaths("rename")
+        defer { TestSupport.cleanup(tmp.dir) }
+        let files = FileManager.default
+        let new = tmp.paths.databaseURL.path, old = tmp.dir.appendingPathComponent("paste.sqlite").path
+        do {
+            let store = try SQLiteStore(paths: tmp.paths)
+            _ = try simpleItem(store, "旧记录", at: 1)
+            try store.updatePreferences { $0.alwaysPlainText = true }
+            // Copied while open, as after a crash: the rows are still only in the -wal file.
+            for suffix in ["", "-wal", "-shm"] { try files.copyItem(atPath: new + suffix, toPath: old + suffix) }
+            store.close()
+        }
+        #expect(try #require(files.attributesOfItem(atPath: old + "-wal")[.size] as? Int) > 0)
+        for suffix in ["", "-wal", "-shm"] { try? files.removeItem(atPath: new + suffix) }
+        // An earlier attempt that stopped half way: -wal is already renamed.
+        try files.moveItem(atPath: old + "-wal", toPath: new + "-wal")
+
+        let store = try SQLiteStore(paths: tmp.paths)
+        #expect(store.recovery == nil)
+        #expect(try store.allItems().map(\.plainText) == ["旧记录"])
+        #expect(try store.loadPreferences().alwaysPlainText)
+        store.close()
+        #expect(["", "-wal", "-shm"].allSatisfy { !files.fileExists(atPath: old + $0) })
+
+        // The new database is never replaced by a file that turns up under the old name later.
+        try Data("x".utf8).write(to: URL(fileURLWithPath: old))
+        let again = try SQLiteStore(paths: tmp.paths)
+        defer { again.close() }
+        #expect(try again.itemCount() == 1 && files.fileExists(atPath: old))
+    }
+
     // MARK: Fresh store / schema / prefs
 
     @Test("fresh store: schema version, empty history, only system board, default prefs, WAL file layout")
@@ -181,7 +216,7 @@ struct SQLiteStoreTests {
         #expect(try reopened.itemCount() == 3)
     }
 
-    @Test("dedupe by content hash updates time/source, moves to front, keeps pins and board order (E-6 / AC-39)")
+    @Test("dedupe by content hash updates time/source, moves to front, keeps pins and board order")
     func dedupe() throws {
         try withStore("dedupe") { store, _, _ in
             let board = try store.createBoard(name: "灵感", colorHex: "#FF6259")
@@ -236,7 +271,7 @@ struct SQLiteStoreTests {
 
     // MARK: Boards
 
-    @Test("board create validation, rename/recolor, ordering and delete keep history (F-11 / AC-32 / AC-33)")
+    @Test("board create validation, rename/recolor, ordering and delete keep history")
     func boardCRUD() throws {
         try withStore("boards") { store, paths, _ in
             // Validation errors match PRD copy
@@ -298,14 +333,6 @@ struct SQLiteStoreTests {
                 _ = try store.updateBoard(id: "missing", name: "x")
             }
 
-            // Reorder custom boards (persisted)
-            let reordered = try store.reorderBoards(customBoardIDs: [idea2.id, upper.id, ideas.id])
-            #expect(reordered.map(\.id) == [Board.systemID, idea2.id, upper.id, ideas.id])
-            #expect(reordered.map(\.sortOrder) == [0, 1, 2, 3])
-            #expect(throws: StoreError.invalidOrder("Pinboard 列表与现有自定义板不一致")) {
-                _ = try store.reorderBoards(customBoardIDs: [idea2.id])
-            }
-
             // Pin an item, then delete its board: history card survives, pin removed, lastBoardID resets
             let item = try simpleItem(store, "保留的历史卡", at: 1)
             _ = try store.pin(itemID: item.id, toBoard: ideas.id)
@@ -333,7 +360,7 @@ struct SQLiteStoreTests {
 
     // MARK: Pins & multi-board & drag order
 
-    @Test("pinning to multiple boards, unpin one/all, system board read-only, drag order persists (AC-34)")
+    @Test("pinning to multiple boards, unpin one/all, system board read-only, drag order persists")
     func pinsAndReordering() throws {
         let tmp = TestSupport.makeTempPaths("pins")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -373,7 +400,6 @@ struct SQLiteStoreTests {
             #expect(try store.items(inBoard: ideasID).map(\.title) == ["卡片A", "卡片B", "卡片C"])
             #expect(try store.board(id: ideasID)?.itemIds == [a.id, b.id, c.id])
             #expect(try store.pinnedCount() == 3)
-            #expect(try store.unpinnedCount() == 0)
 
             // Same card pinned to two boards; removing from one keeps the other
             _ = try store.pin(itemID: b.id, toBoard: workID)
@@ -418,7 +444,7 @@ struct SQLiteStoreTests {
         #expect(try reopened.itemCount() == 3)
     }
 
-    @Test("custom pinboard drag order persists across restart (AC-34)")
+    @Test("custom pinboard drag order persists across restart")
     func dragOrderPersistence() throws {
         let tmp = TestSupport.makeTempPaths("drag")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -449,7 +475,7 @@ struct SQLiteStoreTests {
 
     // MARK: Delete & undo
 
-    @Test("delete + finalize removes row and attachment; undo restores position, pins and selection (AC-35)")
+    @Test("delete + finalize removes row and attachment; undo restores position, pins and selection")
     func deleteAndUndo() throws {
         let tmp = TestSupport.makeTempPaths("undo")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -575,7 +601,7 @@ struct SQLiteStoreTests {
 
     // MARK: Remove from board
 
-    @Test("remove item from custom board keeps history; undo restores position and pin (AC-36)")
+    @Test("remove item from custom board keeps history; undo restores position and pin")
     func removeFromBoardUndo() throws {
         try withStore("remove-board") { store, _, _ in
             let a = try store.createBoard(name: "板A", colorHex: "#FF6259")
@@ -626,7 +652,7 @@ struct SQLiteStoreTests {
 
     // MARK: Clear history
 
-    @Test("clear history deletes unpinned rows + attachments and keeps pinned items (AC-52)")
+    @Test("clear history deletes unpinned rows + attachments and keeps pinned items")
     func clearHistory() throws {
         let tmp = TestSupport.makeTempPaths("clear")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -770,7 +796,7 @@ struct SQLiteStoreTests {
 
     // MARK: Corrupt DB recovery
 
-    @Test("corrupt database file is backed up and a fresh empty DB is created (E-15)")
+    @Test("corrupt database file is backed up and a fresh empty DB is created")
     func corruptRecovery() throws {
         let tmp = TestSupport.makeTempPaths("corrupt")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -781,8 +807,8 @@ struct SQLiteStoreTests {
         let store = try SQLiteStore(paths: tmp.paths)
         defer { store.close() }
         let recovery = try #require(store.recovery)
-        #expect(recovery.movedFiles.contains("paste.sqlite"))
-        let backupFile = recovery.backupDirectory.appendingPathComponent("paste.sqlite")
+        #expect(recovery.movedFiles.contains("clipora.sqlite"))
+        let backupFile = recovery.backupDirectory.appendingPathComponent("clipora.sqlite")
         #expect(FileManager.default.fileExists(atPath: backupFile.path))
         #expect(try Data(contentsOf: backupFile) == garbage)
         #expect(try store.itemCount() == 0)
@@ -802,7 +828,7 @@ struct SQLiteStoreTests {
         #expect(try reopened.itemCount() == 1)
     }
 
-    @Test("unsupported schema version is backed up and recreated (E-15 migration safety)")
+    @Test("unsupported schema version is backed up and recreated (migration safety)")
     func unsupportedSchemaRecovery() throws {
         let tmp = TestSupport.makeTempPaths("schema-newer")
         defer { TestSupport.cleanup(tmp.dir) }
@@ -813,7 +839,7 @@ struct SQLiteStoreTests {
         defer { store.close() }
         let recovery = try #require(store.recovery)
         #expect(recovery.reason.contains("数据库版本") || recovery.reason.contains("99"))
-        #expect(recovery.movedFiles.contains("paste.sqlite"))
+        #expect(recovery.movedFiles.contains("clipora.sqlite"))
         #expect(store.schemaVersion == 1)
         #expect(try store.itemCount() == 0)
         #expect(try store.integrityCheck() == true)
@@ -832,7 +858,7 @@ struct SQLiteStoreTests {
         #expect(try store.itemCount() == 0)
     }
 
-    @Test("delete is committed to SQLite: reopen after delete shows no ghost card (AC-57)")
+    @Test("delete is committed to SQLite: reopen after delete shows no ghost card")
     func deleteCommitsAcrossReopen() throws {
         let tmp = TestSupport.makeTempPaths("delete-reopen")
         defer { TestSupport.cleanup(tmp.dir) }

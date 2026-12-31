@@ -196,7 +196,7 @@ public final class SystemPasteAutomation: PasteAutomationService {
 
     @discardableResult
     public func simulatePasteKeystroke(to pid: pid_t, stillValid: () -> Bool) -> Bool {
-        // Live check each time: the user may grant/revoke Accessibility at any moment (AC-28).
+        // Live check each time: the user may grant/revoke Accessibility at any moment.
         guard pid > 0, pid != ownPID, accessibilityStatus == .granted else { return false }
         let key = pasteKeyCode()
         guard let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),

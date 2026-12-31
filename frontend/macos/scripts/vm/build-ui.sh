@@ -14,7 +14,7 @@ cat >"$BUILD_DIR/Package.swift" <<'SWIFT'
 import PackageDescription
 
 let package = Package(
-    name: "PNUIHarness",
+    name: "CliporaUIHarness",
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "CliporaCore", path: "Sources/CliporaCore"),
@@ -23,18 +23,6 @@ let package = Package(
     swiftLanguageModes: [.v5]
 )
 SWIFT
-
-# Harness-only access relaxation inside the TEMP COPY (product files keep `private`).
-python3 - "$BUILD_DIR/Sources/Clipora/AppController.swift" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-s = p.read_text()
-old = "    private(set) var hotkeyResult: HotkeyRegistrationResult?"
-new = "    var hotkeyResult: HotkeyRegistrationResult?"
-assert old in s, "hotkeyResult declaration not found"
-p.write_text(s.replace(old, new, 1).replace("private func handleHotkeyToggle", "func handleHotkeyToggle"))
-PY
 
 echo "==> Building UI harness (incremental)"
 swift build --package-path "$BUILD_DIR" -c debug --product UIRunner
