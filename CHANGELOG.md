@@ -1,5 +1,19 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.6
+
+### 改进
+
+- 从微信等应用复制的图片占用的空间小多了。这些应用给的常常是未压缩的图片，现在会先转成 PNG 再保存，画质不变。一张接近全屏的截图可以从 20 MB 以上降到 1 MB 以内，具体看图片内容。已经保存的图片不会转换。
+
+<details><summary>English</summary>
+
+### Improved
+
+- Images copied from WeChat and similar apps take up far less space. These apps often provide uncompressed images, which Clipora now converts to PNG before saving, with no loss in quality. A nearly full-screen screenshot can drop from over 20 MB to under 1 MB, depending on what it shows. Images you already saved are not converted.
+
+</details>
+
 ## 2026.12.31.5
 
 ### 改进
