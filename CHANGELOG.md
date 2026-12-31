@@ -1,5 +1,19 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.17
+
+### 修复
+
+- 切换 Pinboard 时，面板右上角的按键提示不再左右移动。空间不够时，先隐藏「拖动卡片调整顺序」。
+
+<details><summary>English</summary>
+
+### Fixed
+
+- The hints at the top right of the shelf no longer shift when you switch pinboards. When there isn't enough room, “Drag to reorder” is hidden first.
+
+</details>
+
 ## 2026.12.31.16
 
 ### 修复

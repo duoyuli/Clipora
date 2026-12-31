@@ -21,6 +21,7 @@ final class HintsView: NSView {
     private let keyGap: CGFloat = 3
     private let textGap: CGFloat = 4
     private let segmentGap: CGFloat = 14
+    private let dragIconWidth: CGFloat = 15
     private let mouseSize = NSSize(width: 11, height: 15)
 
     private func keySize(_ key: String) -> NSSize {
@@ -28,8 +29,8 @@ final class HintsView: NSView {
         return NSSize(width: w + 9, height: 18)
     }
 
-    private func textWidth(_ segment: HintSegment) -> CGFloat {
-        ceil((segment.text as NSString).size(withAttributes: [.font: textFont]).width) + (segment.isDragIcon ? 15 : 0)
+    private func font(of segment: HintSegment) -> NSFont {
+        segment.color == nil ? textFont : Fonts.system(10.8, .medium)
     }
 
     private func width(of segment: HintSegment) -> CGFloat {
@@ -40,8 +41,8 @@ final class HintsView: NSView {
         }
         if segment.mouse != nil { w += (segment.keys.isEmpty ? 0 : textGap) + mouseSize.width }
         if !segment.keys.isEmpty || segment.mouse != nil { w += textGap }
-        w += textWidth(segment)
-        return w
+        if segment.isDragIcon { w += dragIconWidth }
+        return w + ceil((segment.text as NSString).size(withAttributes: [.font: font(of: segment)]).width)
     }
 
     private func drawMouse(_ button: HintSegment.MouseButton, at origin: NSPoint) {
@@ -61,23 +62,28 @@ final class HintsView: NSView {
         body.stroke()
     }
 
+    /// Whole hints only, placed from the right edge, so that a hint never moves because of one before it.
+    /// The drag hint comes and goes with the pinboard, so it is the first to go when there is no room.
+    private func placed() -> [(segment: HintSegment, x: CGFloat)] {
+        var visible = segments
+        while visible.reduce(-segmentGap, { $0 + width(of: $1) + segmentGap }) > bounds.width {
+            visible.remove(at: visible.firstIndex { $0.isDragIcon } ?? visible.count - 1)
+        }
+        var right = bounds.width
+        return visible.reversed().map { segment in
+            let x = right - width(of: segment)
+            right = x - segmentGap
+            return (segment, x)
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard !segments.isEmpty else { return }
-        var visible = segments
-        func totalWidth(_ list: [HintSegment]) -> CGFloat {
-            let sum = list.reduce(CGFloat(0)) { $0 + width(of: $1) }
-            return sum + CGFloat(max(0, list.count - 1)) * segmentGap
-        }
-        // Only whole hints are shown; the last ones go first when pinboard tabs take the room.
-        while !visible.isEmpty && totalWidth(visible) > bounds.width {
-            visible.removeLast()
-        }
-        // Right aligned.
-        var x = bounds.width - totalWidth(visible)
         let y: CGFloat = (bounds.height - 18) / 2
 
-        for (idx, segment) in visible.enumerated() {
+        for (segment, start) in placed() {
+            var x = start
             let color = segment.color ?? NSColor.dynamic(light: NSColor(hex: "#45454C").withAlphaComponent(0.72),
                                                          dark: NSColor.white.withAlphaComponent(0.65))
             if segment.isDragIcon {
@@ -96,7 +102,7 @@ final class HintsView: NSView {
                 icon.lineWidth = 1.2
                 icon.lineCapStyle = .round
                 icon.stroke()
-                x += 15
+                x += dragIconWidth
             }
             for (i, key) in segment.keys.enumerated() {
                 let size = keySize(key)
@@ -126,12 +132,10 @@ final class HintsView: NSView {
             }
             if !segment.keys.isEmpty || segment.mouse != nil { x += textGap }
             let labelAttrs: [NSAttributedString.Key: Any] = [
-                .font: segment.color == nil ? textFont : Fonts.system(10.8, .medium),
+                .font: font(of: segment),
                 .foregroundColor: color
             ]
             (segment.text as NSString).draw(at: NSPoint(x: x, y: y + 2), withAttributes: labelAttrs)
-            x += textWidth(segment)
-            if idx < visible.count - 1 { x += segmentGap }
         }
     }
 }

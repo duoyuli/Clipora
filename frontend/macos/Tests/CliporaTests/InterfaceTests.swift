@@ -635,6 +635,47 @@ extension InterfaceTests {
         #expect(shelf.railScroll.frame.maxY == shelf.bounds.height - 8)
     }
 
+    @Test func hintsStayInPlaceWhenThePinboardChanges() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let full = try app.store.createBoard(name: "Full"), empty = try app.store.createBoard(name: "Empty")
+        for text in ["alpha", "beta"] {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data(text.utf8)])
+            let item = try app.store.save(try #require(ClipParser.parse(snapshot: snap, source: .unknown))).item
+            _ = try app.store.pin(itemID: item.id, toBoard: full.id)
+        }
+        let shelf = app.shelfController.shelfView, hints = shelf.hintsView
+        /// For each column of pixels, what is drawn there.
+        func columns(_ board: String) throws -> [[UInt32]] {
+            shelf.applyBoard(board)
+            shelf.layoutSubtreeIfNeeded()
+            let rep = try #require(hints.bitmapImageRepForCachingDisplay(in: hints.bounds))
+            hints.cacheDisplay(in: hints.bounds, to: rep)
+            return (0..<rep.pixelsWide).map { x in
+                (0..<rep.pixelsHigh).map { y in
+                    var pixel = [Int](repeating: 0, count: 4)
+                    rep.getPixel(&pixel, atX: x, y: y)
+                    return pixel.reduce(UInt32(0)) { $0 << 8 | UInt32($1 & 255) }
+                }
+            }
+        }
+        // From wide enough for the drag hint too, down to too narrow for all of the others.
+        for width in stride(from: 2000, through: 900, by: -50) as StrideThrough<CGFloat> {
+            shelf.frame = NSRect(x: 0, y: 0, width: width, height: 318)
+            shelf.reloadData()
+            let other = try columns(empty.id), dragging = try columns(full.id)
+            #expect(hints.segments.first?.isDragIcon == true)
+            guard let start = other.firstIndex(where: { $0.contains { $0 != 0 } }) else { continue }
+            #expect(dragging.count == other.count && dragging[start...] == other[start...], "at \(width)")
+            if width == 2000 { #expect(dragging[..<start].contains { $0.contains { $0 != 0 } }) }
+        }
+    }
+
     @Test func menusOpenUpwardsWhenThereIsNoRoomBelow() {
         func top(_ y: CGFloat, _ height: CGFloat = 200) -> CGFloat {
             CliporaAppController.menuOrigin(at: NSPoint(x: 30, y: y), height: height, bottom: 0, top: 880).y
