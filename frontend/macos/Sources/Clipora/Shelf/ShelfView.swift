@@ -114,8 +114,12 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     let textField = NSTextField(frame: .zero)
     private let iconView = NSImageView()
     private let clearButton = NSButton(frame: .zero)
+    let filterButton = NSButton(frame: .zero)
     var onQueryChange: ((String) -> Void)?
     var onClear: (() -> Void)?
+    var onFilter: (() -> Void)?
+    /// The kind the shelf is filtered by, named on the filter button.
+    var kind: ClipKind? { didSet { if kind != oldValue { updateAppearance() } } }
 
     override var isFlipped: Bool { true }
 
@@ -165,6 +169,19 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         clearButton.refusesFirstResponder = true
         clearButton.isHidden = true
         addSubview(clearButton)
+
+        filterButton.isBordered = false
+        filterButton.wantsLayer = true
+        filterButton.layer?.cornerRadius = 6
+        filterButton.imagePosition = .imageLeading
+        filterButton.imageHugsTitle = true
+        filterButton.target = self
+        filterButton.action = #selector(filterTapped(_:))
+        filterButton.refusesFirstResponder = true
+        filterButton.toolTip = L("按类型筛选", "Filter by type")
+        filterButton.setAccessibilityLabel(L("按类型筛选", "Filter by type"))
+        addSubview(filterButton)
+        updateAppearance()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -172,19 +189,18 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         iconView.frame = NSRect(x: 9, y: (bounds.height - 15) / 2, width: 15, height: 15)
-        let clearSize: CGFloat = textField.stringValue.isEmpty ? 0 : 18
-        clearButton.frame = NSRect(x: bounds.width - 7 - 18, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        let filterWidth = kind == nil ? 26 : ceil(filterButton.intrinsicContentSize.width) + 12
+        filterButton.frame = NSRect(x: bounds.width - 5 - filterWidth, y: (bounds.height - 22) / 2, width: filterWidth, height: 22)
+        clearButton.frame = NSRect(x: filterButton.frame.minX - 4 - 18, y: (bounds.height - 18) / 2, width: 18, height: 18)
         let textHeight = textField.intrinsicContentSize.height
-        textField.frame = NSRect(x: 30, y: (bounds.height - textHeight) / 2, width: bounds.width - 30 - 8 - (clearSize > 0 ? 22 : 4), height: textHeight)
+        let textEnd = (textField.stringValue.isEmpty ? filterButton : clearButton).frame.minX - 4
+        textField.frame = NSRect(x: 30, y: (bounds.height - textHeight) / 2, width: max(0, textEnd - 30), height: textHeight)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         guard bounds.contains(local) else { return nil }
-        if !clearButton.isHidden {
-            let inClear = clearButton.convert(point, from: superview)
-            if clearButton.bounds.contains(inClear) { return clearButton }
-        }
+        for button in [clearButton, filterButton] where !button.isHidden && button.frame.contains(local) { return button }
         return textField
     }
 
@@ -224,6 +240,13 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         let hasQuery = !textField.stringValue.isEmpty
         clearButton.isHidden = !hasQuery
         iconView.contentTintColor = hasQuery ? Palette.blue : Palette.textSecondary
+        filterButton.image = symbolImage(kind.map(CardView.symbolName) ?? "line.3.horizontal.decrease", pointSize: kind == nil ? 13 : 11, weight: .medium)
+        filterButton.contentTintColor = kind == nil ? Palette.textSecondary : Palette.blue
+        filterButton.attributedTitle = NSAttributedString(string: kind?.displayName ?? "", attributes: [
+            .font: Fonts.system(11.5, .medium), .foregroundColor: Palette.blue
+        ])
+        filterButton.layer?.backgroundColor = kind == nil ? nil : Palette.blue.withAlphaComponent(0.16).cgColor
+        filterButton.setAccessibilityValue(kind?.displayName ?? L("全部类型", "All Types"))
         if hasQuery {
             layer?.borderWidth = 2
             layer?.borderColor = Palette.blue.cgColor
@@ -255,6 +278,10 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
 
     @objc private func clearTapped(_ sender: Any?) {
         onClear?()
+    }
+
+    @objc private func filterTapped(_ sender: Any?) {
+        onFilter?()
     }
 }
 
@@ -536,6 +563,9 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     private(set) var rawBoardItems: [ClipItem] = []
     private(set) var selectedID: String?
     private(set) var query: String = ""
+    /// Only cards of this kind are shown; nil shows all.
+    private(set) var kindFilter: ClipKind? { didSet { searchBox.kind = kindFilter } }
+    private var isFiltering: Bool { kindFilter != nil || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     let topBar = NSView()
     private let tabsContainer = NSView()
@@ -611,8 +641,9 @@ final class ShelfView: NSView, NSTextFieldDelegate {
             self?.handleQueryChanged(text)
         }
         searchBox.onClear = { [weak self] in
-            self?.clearQueryAndFocus()
+            self?.clearQueryAndFocus(keepKind: true)
         }
+        searchBox.onFilter = { [weak self] in self?.showKindMenu() }
         topBar.addSubview(searchBox)
 
         // Conflict bar
@@ -755,12 +786,11 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     func prepareForShow() {
         lastClickedID = nil
         query = ""
+        kindFilter = nil
         searchBox.setText("")
         conflictDismissed = false
-        if let id = selectedID ?? app?.preferences.selectedItemID {
-            selectedID = id
-        }
-        reloadData(preferredSelection: selectedID, persist: false, resetScroll: true)
+        // Always open on the newest card, not where the shelf was left last time.
+        reloadData(persist: true, resetScroll: true, forceFirstSelection: true)
         focusSearch()
     }
 
@@ -808,7 +838,8 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         layoutSubtreeIfNeeded()
     }
 
-    private func filterItems(_ items: [ClipItem]) -> [ClipItem] {
+    private func filterItems(_ all: [ClipItem]) -> [ClipItem] {
+        let items = kindFilter.map { kind in all.filter { $0.kind == kind } } ?? all
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return items }
         var pinnedNames: [String: [String]] = [:]
         for board in boards where board.isCustom {
@@ -822,7 +853,17 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     private func configureEmptyState() {
         let board = currentBoard
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
+        if let kind = kindFilter {
+            let name = kind.displayName
+            emptyState.configure(
+                title: trimmed.isEmpty ? L("没有\(name)内容", "No \(name.lowercased()) items") : L("未找到", "No results"),
+                message: trimmed.isEmpty
+                    ? L("「\(board.name)」里没有这种类型的内容。", "There is nothing of this type in \(board.name).")
+                    : L("没有与“\(trimmed)”匹配的\(name)内容。", "No \(name.lowercased()) items match “\(trimmed)”."),
+                buttonTitle: L("清除筛选", "Clear filter"),
+                action: .clearSearch
+            )
+        } else if !trimmed.isEmpty {
             emptyState.configure(
                 title: L("未找到", "No results"),
                 message: L("没有与“\(trimmed)”匹配的剪贴内容。换个更短的关键词，或清除搜索。", "No matches for “\(trimmed)”. Try a shorter search or clear it."),
@@ -867,7 +908,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         let prefs = app.preferences
         var segments: [HintSegment] = []
         var flags: [HintSegment] = []
-        if currentBoard.isCustom && query.trimmingCharacters(in: .whitespaces).isEmpty && visibleItems.count > 1 {
+        if currentBoard.isCustom && !isFiltering && visibleItems.count > 1 {
             flags.append(HintSegment(keys: [], text: L("拖动卡片调整顺序", "Drag to reorder"), color: NSColor(hex: "#2F6FDC"), isDragIcon: true))
         }
         if !prefs.directPaste {
@@ -1001,12 +1042,50 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         reloadData(preferredSelection: nil, persist: true, resetScroll: true, forceFirstSelection: true)
     }
 
-    func clearQueryAndFocus() {
+    func clearQueryAndFocus(keepKind: Bool = false) {
         searchBox.setText("")
         query = ""
+        if !keepKind { kindFilter = nil }
         selectedID = nil
         reloadData(preferredSelection: nil, persist: true, resetScroll: true, forceFirstSelection: true)
         focusSearch()
+    }
+
+    func filter(by kind: ClipKind?) {
+        lastClickedID = nil
+        if kind != kindFilter {
+            kindFilter = kind
+            selectedID = nil
+            reloadData(persist: true, resetScroll: true, forceFirstSelection: true)
+        }
+        focusSearch()
+    }
+
+    func makeKindMenu() -> NSMenu {
+        let menu = NSMenu()
+        func add(_ kind: ClipKind?, _ title: String, _ symbol: String) {
+            let item = NSMenuItem(title: title, action: #selector(kindChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = kind?.rawValue
+            item.image = symbolImage(symbol, pointSize: 13)
+            item.state = kind == kindFilter ? .on : .off
+            menu.addItem(item)
+        }
+        add(nil, L("全部类型", "All Types"), "square.grid.2x2")
+        menu.addItem(.separator())
+        for kind in ClipKind.allCases { add(kind, kind.displayName, CardView.symbolName(for: kind)) }
+        return menu
+    }
+
+    private func showKindMenu() {
+        guard let window else { return }
+        let button = searchBox.filterButton
+        let corner = button.convert(NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY + 6 : -6), to: nil)
+        app?.runMenu(makeKindMenu(), at: window.convertPoint(toScreen: corner), restoreFocus: true)
+    }
+
+    @objc private func kindChosen(_ sender: NSMenuItem) {
+        filter(by: (sender.representedObject as? String).flatMap(ClipKind.init(rawValue:)))
     }
 
     /// Clear search without forcing first selection (used when hiding/showing).
@@ -1024,6 +1103,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         app?.updatePreferences { $0.lastBoardID = boardID }
         setQueryProgrammatically("")
         query = ""
+        kindFilter = nil
         selectedID = nil
         reloadData(preferredSelection: previousSelection, persist: true, resetScroll: true)
         focusSearch()
@@ -1038,7 +1118,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     func canDragNow() -> Bool {
         guard let app else { return false }
         let board = currentBoard
-        return board.isCustom && query.trimmingCharacters(in: .whitespaces).isEmpty
+        return board.isCustom && !isFiltering
             && visibleItems.count > 1 && !app.quickLook.isOpen && !app.dialogController.isOpen
             && !app.isPrefsVisible
     }

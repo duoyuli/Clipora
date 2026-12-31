@@ -233,6 +233,117 @@ extension InterfaceTests {
         #expect(pb.string(forType: .string) == text)
     }
 
+    @Test func shelfOpensOnTheNewestCard() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func save(_ app: CliporaAppController, _ text: String, age: TimeInterval) throws -> String {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data(text.utf8)])
+            let captured = try #require(ClipParser.parse(snapshot: snap, source: .unknown))
+            return try app.store.save(captured, now: Date().addingTimeInterval(-age)).item.id
+        }
+        let first = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        for n in 1...30 { _ = try save(first, "card \(n)", age: Double(n) * 60) }
+        let shelf = first.shelfController.shelfView
+        shelf.prepareForShow()
+        shelf.selectLast()
+        let oldest = try #require(shelf.selectedID)
+        #expect(first.preferences.selectedItemID == oldest)
+
+        // Opened again after something new was copied.
+        let newest = try save(first, "newest", age: 0)
+        shelf.prepareForShow()
+        #expect(shelf.selectedID == newest)
+        #expect(shelf.railScroll.contentView.bounds.minX == 0)
+
+        // Opened for the first time after a restart or reinstall.
+        shelf.selectLast()
+        first.store.close()
+        let second = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer { second.store.close() }
+        #expect(second.preferences.selectedItemID == oldest)
+        second.shelfController.shelfView.prepareForShow()
+        #expect(second.shelfController.shelfView.selectedID == newest)
+        #expect(second.preferences.selectedItemID == newest)
+    }
+
+    @Test func filterByKind() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let texts = ["alpha", "beta", "https://example.com/alpha"]
+        for (n, text) in texts.enumerated() {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data(text.utf8)])
+            _ = try app.store.save(try #require(ClipParser.parse(snapshot: snap, source: .unknown)), now: Date().addingTimeInterval(Double(n)))
+        }
+        let shelf = app.shelfController.shelfView
+        func choose(_ title: String) throws {
+            let menu = shelf.makeKindMenu()
+            menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == title }))
+        }
+        func press(_ code: UInt16) -> Bool {
+            app.shelfController.handleShelfKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
+        }
+        shelf.prepareForShow()
+        #expect(shelf.visibleItems.count == 3)
+        #expect(shelf.makeKindMenu().items.filter { !$0.isSeparatorItem }.count == ClipKind.allCases.count + 1)
+
+        try choose(ClipKind.text.displayName)
+        #expect(shelf.visibleItems.map(\.plainText) == ["beta", "alpha"])
+        #expect(shelf.selectedItem?.plainText == "beta")
+        #expect(shelf.makeKindMenu().items.filter { $0.state == .on }.map(\.title) == [ClipKind.text.displayName])
+
+        // Together with a search; × clears only the text, Esc clears both.
+        shelf.searchBox.onQueryChange?("alpha")
+        #expect(shelf.visibleItems.map(\.plainText) == ["alpha"])
+        shelf.searchBox.onClear?()
+        #expect(shelf.kindFilter == .text && shelf.visibleItems.count == 2)
+        #expect(press(53))
+        #expect(shelf.kindFilter == nil && shelf.visibleItems.count == 3)
+
+        try choose(ClipKind.image.displayName)
+        #expect(shelf.visibleItems.isEmpty && !shelf.emptyState.isHidden)
+        shelf.prepareForShow()
+        #expect(shelf.kindFilter == nil && shelf.searchBox.kind == nil && shelf.visibleItems.count == 3)
+    }
+
+    /// A face that finished for a card's previous item must not land on the card once it is reused.
+    @Test func reusedCardsNeverShowAnotherItem() async throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        for n in 0..<40 {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data("card \(n)".utf8)])
+            _ = try app.store.save(try #require(ClipParser.parse(snapshot: snap, source: .unknown)), now: Date().addingTimeInterval(Double(n)))
+        }
+        let shelf = app.shelfController.shelfView
+        shelf.frame = NSRect(x: 0, y: 0, width: 1200, height: 340)
+        shelf.layoutSubtreeIfNeeded()
+        shelf.prepareForShow()
+        try await Task.sleep(for: .milliseconds(300))
+        shelf.selectLast()
+        try await Task.sleep(for: .milliseconds(300))
+        // Back at the start, faces finish while the main thread is busy, then the cards are reused.
+        shelf.selectFirst()
+        usleep(300_000)
+        shelf.selectLast()
+        let clip = shelf.railScroll.contentView.bounds
+        let shown = shelf.visibleItems.compactMap { shelf.railView.cardView(for: $0.id) }.filter { $0.frame.intersects(clip) }
+        #expect(shown.count >= 4)
+        let faces = shown.map { $0.layer?.contents as AnyObject? }
+        try await Task.sleep(for: .milliseconds(300))
+        for (card, face) in zip(shown, faces) { #expect(card.layer?.contents as AnyObject? === face) }
+    }
+
     @Test func overlaysStayInEverySpace() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let app = CliporaAppController(options: LaunchOptions(dataDir: dir))

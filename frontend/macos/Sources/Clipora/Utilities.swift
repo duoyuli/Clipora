@@ -336,16 +336,27 @@ final class MediaCache {
         return q
     }()
 
+    /// `cancel()` leaves an operation that has finished as it was, while its result may still wait
+    /// for the main thread. Dropping it here keeps a reused card from showing the previous item.
+    private final class LoadJob: BlockOperation, @unchecked Sendable {
+        /// Main thread only.
+        private(set) var isDropped = false
+        override func cancel() {
+            isDropped = true
+            super.cancel()
+        }
+    }
+
     // Cancellation is checked both before disk I/O and at delivery, including A → B → A reuse.
     private func load<T>(on queue: OperationQueue, _ work: @escaping () -> T, deliver: @escaping (T) -> Void) -> Operation {
-        let job = BlockOperation()
+        let job = LoadJob()
         job.addExecutionBlock { [weak job] in
             guard let job, !job.isCancelled else { return }
             autoreleasepool {
                 let result = work()
                 guard !job.isCancelled else { return }
                 DispatchQueue.main.async {
-                    if !job.isCancelled { deliver(result) }
+                    if !job.isDropped { deliver(result) }
                 }
             }
         }

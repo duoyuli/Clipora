@@ -161,7 +161,7 @@ public final class SystemClipboardMonitor: ClipboardMonitoringService {
     }
 
     /// Check the pasteboard once and deliver an event if changeCount changed.
-    /// Public for deterministic tests; the timer calls this on the main queue.
+    /// The timer calls this on the main queue, and the shelf before it opens.
     public func pollNow() {
         lock.lock()
         guard running else {

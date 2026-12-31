@@ -157,6 +157,8 @@ final class ShelfWindowController {
         if app.isPrefsVisible { return }
         if !isShown {
             app.cancelPendingPaste()
+            // Something copied just now must already be the first card.
+            app.services.clipboard.pollNow()
             pasteTarget = PasteTarget(app.services.automation.frontmostExternalApplication())
         }
         // Clean up before rendering.
@@ -368,9 +370,9 @@ final class ShelfWindowController {
             return false
         }
 
-        // Esc: clear query first, otherwise hide shelf
+        // Esc: clear the query and filter first, otherwise hide shelf
         if code == 53, flags.isEmpty {
-            if !shelfView.query.isEmpty {
+            if !shelfView.query.isEmpty || shelfView.kindFilter != nil {
                 shelfView.clearQueryAndFocus()
             } else {
                 hide(reactivate: true)

@@ -177,6 +177,8 @@ public protocol ClipboardMonitoringService: AnyObject {
     /// (including own writes, flagged via `isOwnWrite`) on the main queue.
     func start(handler: @escaping (ClipboardEvent) -> Void)
     func stop()
+    /// Deliver a change the next poll would find, before returning.
+    func pollNow()
     /// Record a pasteboard write made by this app (from `PasteboardWriter` result.changeCount) so
     /// the monitor flags/skips the resulting change (E-5).
     func noteOwnWrite(changeCount: Int)

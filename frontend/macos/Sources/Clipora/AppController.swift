@@ -1138,7 +1138,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
 
     // MARK: - Context menus
 
-    private func runMenu(_ menu: NSMenu, at screenPoint: NSPoint, restoreFocus: Bool) {
+    func runMenu(_ menu: NSMenu, at screenPoint: NSPoint, restoreFocus: Bool) {
         let tracker = MenuTracker()
         tracker.onClose = { [weak self] in
             guard let self else { return }
