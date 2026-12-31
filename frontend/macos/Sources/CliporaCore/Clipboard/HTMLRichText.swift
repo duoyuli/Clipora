@@ -8,8 +8,8 @@
 //
 //  Safety guarantees (by construction, no WebKit / no NSString HTML import / no third-party code):
 //   - Never executes scripts: <script> bodies are skipped without being parsed as content.
-//   - Never loads external resources: no network/file APIs are called; src/href attributes and
-//     CSS url(...) values are ignored; <img>, <iframe>, <object>, <embed>, <link>, <meta>,
+//   - Never loads external resources: no network/file APIs are called; CSS url(...) values are
+//     ignored, and src/href are only read by `singleImage`; <img>, <iframe>, <object>, <embed>, <link>, <meta>,
 //     <style> (including @import) and similar non-body elements are dropped entirely.
 //   - <head>, <title>, <noscript>, <template> and hidden elements are not included in body text.
 //
@@ -45,6 +45,39 @@ public enum HTMLRichText {
             builder.consume(token)
         }
         return builder.finish()
+    }
+
+    public struct SingleImage: Equatable {
+        public let source: String
+        /// Where the image links to, when it is inside a link.
+        public let link: String?
+        public let alt: String
+    }
+
+    /// The image when the HTML shows exactly one and no text, as when one image is selected on a web page.
+    /// Only reads the addresses; nothing is loaded.
+    public static func singleImage(in data: Data) -> SingleImage? {
+        guard let html = decodeText(data) else { return nil }
+        var link: String?
+        var image: SingleImage?
+        // GitHub and others put the image inside <picture>, next to versions for other screens.
+        for token in tokenize(Array(html.utf8), dropping: rawSkipElements.subtracting(["picture"])) {
+            switch token {
+            case .text(let raw):
+                guard decodeEntities(raw).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            case .start(let name, let attributes, _):
+                func value(_ key: String) -> String? { attributes.first { $0.0 == key }?.1 }
+                if name == "a" {
+                    link = value("href")
+                } else if name == "img" {
+                    guard image == nil, let source = value("src") else { return nil }
+                    image = SingleImage(source: source, link: link, alt: value("alt") ?? "")
+                }
+            case .end(let name):
+                if name == "a" { link = nil }
+            }
+        }
+        return image
     }
 
     /// Encode the attributed string as RTF bytes (AppKit's RTF writer — no HTML import).
@@ -182,7 +215,7 @@ public enum HTMLRichText {
         return n
     }
 
-    static func tokenize(_ bytes: [UInt8]) -> [Token] {
+    static func tokenize(_ bytes: [UInt8], dropping dropped: Set<String> = rawSkipElements) -> [Token] {
         var tokens: [Token] = []
         let n = bytes.count
         var cursor = 0
@@ -271,7 +304,7 @@ public enum HTMLRichText {
                     attrs.append((aName, aValue))
                 }
                 if pos > cursor { tokens.append(textToken(cursor..<pos)) }
-                if !selfClosing, rawSkipElements.contains(name) {
+                if !selfClosing, dropped.contains(name) {
                     // Swallow the raw element body and its closing tag entirely.
                     j = skipRawElementEnd(bytes, from: j, name: name)
                     cursor = j

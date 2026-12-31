@@ -40,7 +40,7 @@ Right-click the card and choose **Paste as Plain Text** to drop the fonts and co
 
 **Your clipboard is never uploaded.** History is stored on this Mac in `~/Library/Application Support/Clipora/`. Clipora has no accounts, cloud sync or usage tracking.
 
-**It only goes online for updates.** Clipora asks GitHub for a new version every hour and downloads updates from there. These requests never include clipboard content. Turning off **Auto-update** stops automatic downloads, but not the check itself. Previewing a link doesn’t open the page.
+**It only goes online for two things.** The first is updates: Clipora asks GitHub for a new version every hour and downloads updates from there. These requests never include clipboard content. Turning off **Auto-update** stops automatic downloads, but not the check itself. The second is images: when you select one image on a web page and press **⌘C**, or copy an address that ends in an image format such as `.png` or `.jpg`, Clipora opens that image address and saves the image too. The request carries no sign-in, but the website can see your IP address. Other links are never opened, and previewing a link doesn’t open the page.
 
 **Passwords are skipped by default.** Clipora ignores copies from common password managers, including 1Password, Bitwarden, Apple Passwords and Keychain Access, and anything another app marks as confidential. Detection can miss some passwords, so exclude any other apps you don’t want recorded in **Settings → Privacy**.
 

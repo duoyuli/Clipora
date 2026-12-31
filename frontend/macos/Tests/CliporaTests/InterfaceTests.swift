@@ -318,6 +318,44 @@ extension InterfaceTests {
         #expect(shelf.railScroll.contentView.bounds.minX == 0)
     }
 
+    @Test func imageLinksGetASecondCard() async throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        func save(_ text: String) throws -> (CapturedClip, String) {
+            let snap = ClipboardSnapshot(types: [.string], data: [.string: Data(text.utf8)])
+            let clip = try #require(ClipParser.parse(snapshot: snap, source: .unknown))
+            return (clip, try app.store.save(clip).item.id)
+        }
+        func kinds() throws -> [ClipKind] { try app.store.items(inBoard: Board.systemID).map(\.kind) }
+
+        // The image goes right above its link, below anything copied while it was downloading.
+        app.fetchImage = { _ in png }
+        let (link, id) = try save("https://example.com/a.png")
+        try await Task.sleep(for: .milliseconds(20))
+        _ = try save("later")
+        await app.addImage(for: link, linkID: id)?.value
+        #expect(try kinds() == [.text, .image, .link])
+
+        // Nothing is added when the link is gone, the download fails, or it isn't an image link.
+        let (gone, goneID) = try save("https://example.com/b.png")
+        _ = try app.store.deleteItem(id: goneID)
+        await app.addImage(for: gone, linkID: goneID)?.value
+        app.fetchImage = { _ in nil }
+        let (failed, failedID) = try save("https://example.com/c.png")
+        await app.addImage(for: failed, linkID: failedID)?.value
+        let (page, pageID) = try save("https://example.com/page")
+        #expect(app.addImage(for: page, linkID: pageID) == nil)
+        #expect(try kinds() == [.link, .link, .text, .image, .link])
+    }
+
     @Test func filterByKind() throws {
         _ = NSApplication.shared
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

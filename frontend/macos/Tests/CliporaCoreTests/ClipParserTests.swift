@@ -211,6 +211,57 @@ struct ClipParserTests {
         #expect(clip.byteSize < tiff.count)
     }
 
+    @Test("one image selected on a web page becomes its link and remembers the image address")
+    func selectedWebImage() throws {
+        let page = "https://github.com/duoyuli/Clipora/blob/main/.github/assets/icon.png"
+        let source = "https://github.com/duoyuli/Clipora/raw/main/.github/assets/icon.png?a=1&b=2"
+        let image = #"<img src="\#(source.replacingOccurrences(of: "&", with: "&amp;"))" alt="Clipora app icon" style="max-width: 100%;">"#
+        func copy(_ html: String, _ text: String?, _ more: [(NSPasteboard.PasteboardType, Data)] = []) -> CapturedClip? {
+            TestSupport.parse(TestSupport.snapshot([(PasteboardMarkers.html, Data(html.utf8))] + (text.map { [(.string, Data($0.utf8))] } ?? []) + more))
+        }
+        let linked = #"<meta charset='utf-8'><a href="\#(page)" style="color: red">\#(image)</a>"#
+        for text in ["Clipora app icon", " Clipora app\nicon", "", nil] {
+            let clip = try #require(copy(linked, text))
+            #expect(clip.kind == .link && clip.url == page)
+            #expect(clip.imageURL?.absoluteString == source)
+        }
+        // Without a link, or with one that isn't a web page, the image address is the link.
+        for html in [image, #"<a href="javascript:void(0)">\#(image)</a>"#, #"<a href="\#(page)"></a>\#(image)"#, "<picture><source srcset='x'>\(image)</picture>"] {
+            #expect(copy(html, "Clipora app icon")?.url == source, "\(html)")
+        }
+
+        // Anything more than one image keeps what it was before.
+        let withText = try #require(copy(linked + "<p>Some words</p>", "Some words"))
+        #expect(withText.kind == .text && withText.imageURL == nil)
+        #expect(copy(linked, "Other text")?.kind == .text)
+        #expect(copy(image + image, "Clipora app icon")?.kind == .text)
+        #expect(copy(#"<img src="data:image/png;base64,AAAA" alt="x">"#, "x")?.kind == .text)
+        let png = TestSupport.makePNGData()
+        let copied = try #require(copy(linked, nil, [(.png, png)]))
+        #expect(copied.kind == .image && copied.imageURL == nil)
+    }
+
+    @Test("only links that end like an image are downloaded")
+    func imageLinks() {
+        func address(_ text: String) -> String? { TestSupport.parse(TestSupport.textSnapshot(text))?.imageURL?.absoluteString }
+        for url in ["https://example.com/a.png", "https://example.com/b/c.JPG?w=100", "https://example.com/a.webp#x"] { #expect(address(url) == url) }
+        for url in ["https://example.com", "https://example.com/reset?token=a.png", "https://example.com/a.svg", "https://example.com/a.png/", "see https://example.com/a.png"] where !url.hasSuffix("/") {
+            #expect(address(url) == nil, "\(url)")
+        }
+    }
+
+    @Test("a downloaded image sits just above its link; uncommon formats become PNG, other data is refused")
+    func downloadedImages() throws {
+        let link = try #require(TestSupport.parse(TestSupport.textSnapshot("https://example.com/a.png"), sourceName: "Safari", bundle: "com.apple.Safari"))
+        let png = TestSupport.makePNGData(width: 12, height: 8)
+        let image = try #require(ClipParser.downloadedImage(png, for: link))
+        #expect(image.kind == .image && image.payloadData == png && image.imageSize == PixelSize(width: 12, height: 8))
+        #expect(image.sourceName == "Safari" && image.sourceBundleID == "com.apple.Safari")
+        #expect(image.createdAt > link.createdAt && image.createdAt < link.createdAt.addingTimeInterval(0.01))
+        #expect(ClipParser.downloadedImage(TestSupport.makeTIFFData(), for: link)?.payloadType == "public.png")
+        #expect(ClipParser.downloadedImage(Data("<html>".utf8), for: link) == nil)
+    }
+
     @Test("styled RTF becomes rich text; plain RTF falls back to text")
     func richTextClassification() throws {
         let styled = TestSupport.snapshot([

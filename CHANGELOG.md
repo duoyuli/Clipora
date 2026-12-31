@@ -1,5 +1,29 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.7
+
+### 新功能
+
+- 在网页上选中一张图片按 ⌘C，现在会得到两张卡片：一张是图片的链接，一张是图片本身。以前只会存下图片的替代文字，比如「Clipora app icon」。图文一起选中时，仍和以前一样保存。
+- 复制以 `.png`、`.jpg` 等图片格式结尾的网址，也会多存一张图片。
+
+### 隐私
+
+- 上面两种情况下，Clipora 会联网下载这张图片。请求不带登录信息，但对方网站能看到你的 IP 地址。只访问公开的 https 图片地址，不访问本机和局域网，其他链接也不会访问。下载失败、需要登录或超过 25 MB 时，只保留链接。
+
+<details><summary>English</summary>
+
+### New
+
+- Selecting one image on a web page and pressing ⌘C now gives you two cards: the image's link and the image itself. Before, Clipora saved only the image's alternative text, such as "Clipora app icon". Selections that mix text and images are saved as before.
+- Copying an address that ends in an image format, such as `.png` or `.jpg`, also saves the image.
+
+### Privacy
+
+- In these two cases, Clipora goes online to download the image. The request carries no sign-in, but the website can see your IP address. Clipora only opens public https image addresses, never this Mac or your local network, and never opens other links. If the download fails, needs a sign-in or is over 25 MB, only the link is kept.
+
+</details>
+
 ## 2026.12.31.6
 
 ### 改进
