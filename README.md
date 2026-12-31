@@ -4,67 +4,39 @@
 
 # Clipora
 
-**Paste what you copied three steps ago.**
+**Press ⇧⌘V to paste something you copied a few steps ago.**
 
-Copy a link, a paragraph and a screenshot. Press **⇧⌘V** to see them together,<br>
-then pick the one you need without leaving the app you're working in.
-
-![macOS 14 or later, Apple silicon](https://img.shields.io/badge/macOS%2014%2B-Apple%20silicon-555)
-![Swift](https://img.shields.io/badge/Swift-6-F05138)
-
-[English](README.md) · [中文](README.zh-CN.md)
-
-**[Download for macOS](https://github.com/duoyuli/Clipora/releases/latest)** · [Get started](#get-started) · [Keyboard shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [Build and release](#build-and-release)
+[Download for macOS](https://github.com/duoyuli/Clipora/releases/latest) · [Release notes](CHANGELOG.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
-Clipora is a native macOS menu bar app. It keeps text, links, rich text, images and file references on your Mac. No account or cloud sync. It goes online only to check GitHub for updates. In **Settings → General**, choose English or Simplified Chinese and a light or dark appearance. Both follow macOS by default.
+Clipora is a clipboard history app for the Mac menu bar. Say you copied a meeting link, then an agenda and a screenshot. While writing the invitation, press **⇧⌘V**, type part of the URL, select the link and press Return to paste it into your email.
 
-## Get started
+## Install and paste your first item
 
-1. On an Apple silicon Mac running macOS 14 or later, open the DMG and drag Clipora into Applications. The app is not notarized by Apple.
-2. Open Clipora and copy a few things. Press **⇧⌘V** or click the menu bar icon. Start typing to filter the cards.
-3. A single click selects a card without changing the clipboard. Double-click it or press **Return** to paste. Direct Paste needs permission to send a keystroke to the previous app. Without permission, press **⌘V** there yourself.
+1. You’ll need an Apple silicon Mac running macOS 14 or later. Download and open the DMG, then drag Clipora into Applications. This build is self-signed and hasn’t been notarized by Apple.
+2. Open Clipora and copy a few lines of text separately. Press **⇧⌘V** or click the menu bar icon to see your history. Click once or use **← / →** to select a card without changing the clipboard. Press Space to preview it.
+3. Double-click a card or press Return to paste into the previous app. Direct Paste needs permission from macOS. Follow the prompt in Clipora to open System Settings. If you skip this step or turn off Direct Paste, press Return to copy, then **⌘V** in the original app.
 
-Writing a bug report? Copy the issue link, the error message and a screenshot as you go. In the report, search for a word from the error and choose **Paste as Plain Text** from the card’s context menu to paste it without formatting. Right-click the link and pin it to a board if you'll need it again.
+If another app uses the shortcut, change it in **Settings → General** from the menu bar. You can also switch between English and Simplified Chinese or choose light or dark mode there.
 
-## Keyboard shortcuts
+## Writing emails with Clipora
 
-| Default | Action |
-| --- | --- |
-| ⇧⌘V | Open or close the shelf |
-| ← / → | Select a card |
-| Space | Preview the selection |
-| Return | Paste the selection |
-| ⌘C | Copy the selection |
-| ⌘, | Open preferences |
+- **Leave web formatting behind.** Right-click a card with text from a webpage and choose **Paste as Plain Text** to drop the original fonts and colors. To do this every time, turn on **Settings → General → Always paste as plain text**.
+- **Reuse a link or a reply.** Right-click the card, choose **Pin to**, then select or create a pinboard. Open that pinboard next time you need the item. Pinned cards survive automatic cleanup.
 
-Change ⇧⌘V in **Settings → General**. Combinations with several modifiers work.
+## History and privacy
 
-## FAQ
+Clipora keeps text, links, rich text, images and file references on your Mac. There’s no account or cloud sync. Keep the original files because Clipora saves only references to them. History defaults to 30 days and a 2 GB storage limit. Pinned cards count toward that limit.
 
-**What if another app uses ⇧⌘V?** Open preferences from the menu bar and choose a different shortcut, such as ⌥⇧P.
+Clipora excludes Keychain Access by default and adds 1Password to the default exclusions if it detects the app. Password detection can miss sensitive content. Use **Settings → Privacy** to exclude apps you don’t want Clipora to record from.
 
-**How long does history stay?** Defaults are 30 days and 2 GB. Pinned cards count toward the limit and survive automatic cleanup. Keychain Access is excluded by default. Clipora also excludes 1Password if installed. Password detection can miss secrets.
+## Updates and migration
 
-**How does it update?** Clipora checks GitHub shortly after launch and then every hour. It downloads a new version in the background, verifies its checksum and signer, and restarts to install it once you have left the Mac alone for a minute. Turn off **Settings → General → Update automatically** to download and restart yourself. The version before stays in `updates/previous` in the data folder. Versions without this setting need one manual install from the DMG.
+**Automatic updates** are on by default. Clipora checks GitHub, downloads new versions in the background and restarts itself to install them when your Mac is idle. To choose when to download and install, turn off **Settings → General → Update automatically**. If you installed an early build of 2026.12.31, reinstall once using the [current DMG](https://github.com/duoyuli/Clipora/releases/download/v2026.12.31/Clipora-macOS-2026.12.31.dmg) to get automatic updates.
 
-**Where is my history?** New libraries live in `~/Library/Application Support/Clipora/`. When upgrading, quit Paste Native first. If the Clipora directory is absent and `PasteNative/paste.sqlite` exists under Application Support, Clipora continues using that library in place. Keep the old directory. Recheck Direct Paste permissions and login items after upgrading.
+**Moving from Paste Native?** Quit Paste Native before opening Clipora. New libraries live in `~/Library/Application Support/Clipora/`. If that folder doesn’t exist and `~/Library/Application Support/PasteNative/paste.sqlite` does, Clipora uses the old folder in place. Keep the entire old folder and recheck Direct Paste permissions and login items after upgrading.
 
-## Build and release
+## Build from source
 
-Install Swift 6 or later and `just` on an Apple silicon Mac. The Swift package has no external dependencies.
-
-```sh
-just test
-just build
-just package
-```
-
-[frontend/macos](frontend/macos) contains the AppKit app in `Sources/Clipora`, clipboard logic, storage and system services in `Sources/CliporaCore`, and tests in `Tests`. The build writes `Clipora.app`, the DMG with its SHA-256 checksum, and the update archive with its manifest to `frontend/macos/dist/`. Local builds never update themselves.
-
-Builds are signed with the self-signed certificate in `~/.config/janus/signing/` (shared with Janus; set `CLIPORA_SIGNING_DIR` to use another directory), so the Direct Paste permission survives updates. Without a certificate the app is signed ad hoc and each update needs permission again. Installed apps accept updates only from the same certificate, so `just release-mac` refuses to publish without it. The GitHub workflow has no certificate yet: publish releases locally.
-
-To publish, update both version fields in [Info.plist](frontend/macos/Resources/Info.plist), commit and push to GitHub's `main` branch. With GitHub CLI authenticated and a clean checkout matching that branch, run `just release-mac`. It tests, rebuilds and publishes a new `vX.Y.Z` release with all four files; installed apps pick it up within about an hour. Existing tags are rejected.
-
-CI tests and packages pull requests and pushes to `main` or `ci/**`. **Actions → Release Clipora** stops before publishing until it has the certificate.
+Install Swift 6 or later and `just` on an Apple silicon Mac. Run `just test` and `just build` from the repository root. Local builds of the [macOS app](frontend/macos) don’t update automatically.
