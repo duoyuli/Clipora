@@ -121,6 +121,35 @@ struct InterfaceTests {
         #expect(shelf.searchBox.frame.maxX <= narrow.minX && narrow.maxX <= 800)
     }
 
+    /// Composing with an input method, e.g. "zi" for 字, changes the text without any text field notification.
+    @Test func searchBoxStaysOpenWhileComposing() async throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let shelf = app.shelfController.shelfView, box = shelf.searchBox
+        shelf.prepareForShow()
+        box.focus()
+        let editor = try #require(box.textField.currentEditor() as? NSTextView)
+        let prompt = box.textField.placeholderAttributedString, closed = box.preferredWidth(in: 400)
+        func compose(_ text: String) async throws {
+            editor.setMarkedText(text, selectedRange: NSRange(location: text.count, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Changing the prompt now would make the input method lose its first letter.
+        try await compose("z")
+        #expect(box.isExpanded && box.preferredWidth(in: 400) > closed && box.textField.placeholderAttributedString == prompt)
+        try await compose("zi")
+        #expect(box.hasMarkedText && editor.string == "zi" && shelf.query.isEmpty)
+        try await compose("")
+        #expect(editor.string.isEmpty && box.isExpanded && box.textField.placeholderAttributedString != prompt)
+        box.collapse()
+        #expect(!box.isExpanded)
+    }
+
     @Test func searchBoxOpensForTypingAndClosesAgain() throws {
         _ = NSApplication.shared
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -136,9 +165,9 @@ struct InterfaceTests {
         }
         for n in 0..<5 { _ = try app.store.createBoard(name: "Pinboard \(n)") }
         let shelf = app.shelfController.shelfView, box = shelf.searchBox
-        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], held: Bool = false) throws -> Bool {
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> Bool {
             app.shelfController.handleShelfKey(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: held, keyCode: code)))
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)))
         }
         func type(_ text: String) {
             box.textField.stringValue = text
@@ -172,15 +201,40 @@ struct InterfaceTests {
         #expect(try press(53))
         #expect(!box.isExpanded)
 
-        // Deleting the text with a held ⌫ never goes on to delete cards.
+        // Emptied with ⌫ it stays open, and more ⌫ never goes on to delete cards.
         type("a")
         type("")
-        #expect(try press(51, held: true))
-        #expect(box.isExpanded)
-        #expect(try press(51))
-        #expect(!box.isExpanded && shelf.visibleItems.count == 2)
+        for _ in 0..<3 { #expect(try press(51)) }
+        #expect(box.isExpanded && shelf.visibleItems.count == 2)
+        #expect(try press(53))
+        #expect(!box.isExpanded)
         #expect(try press(51))
         #expect(shelf.visibleItems.count == 1)
+
+        // ← and → move in the text, and from its end on to the cards and back.
+        _ = try app.store.save(try #require(ClipParser.parse(snapshot: ClipboardSnapshot(types: [.string], data: [.string: Data("alpha 2".utf8)]), source: .unknown)))
+        _ = try app.store.save(try #require(ClipParser.parse(snapshot: ClipboardSnapshot(types: [.string], data: [.string: Data("alpha 3".utf8)]), source: .unknown)))
+        shelf.prepareForShow()
+        box.focus()
+        let editor = try #require(box.textField.currentEditor())
+        editor.string = "alpha"
+        box.onQueryChange?("alpha")
+        let cards = shelf.visibleItems.map(\.id)
+        #expect(cards.count >= 2 && shelf.selectedID == cards[0])
+        editor.selectedRange = NSRange(location: 5, length: 0)
+        #expect(try press(124) && shelf.selectedID == cards[1])
+        #expect(try press(123) && shelf.selectedID == cards[0])
+        #expect(try !press(123))
+        for range in [NSRange(location: 0, length: 0), NSRange(location: 2, length: 0), NSRange(location: 0, length: 5)] {
+            editor.selectedRange = range
+            #expect(try !press(123) && !press(124) && shelf.selectedID == cards[0])
+        }
+        box.onQueryChange?("no such text")
+        editor.selectedRange = NSRange(location: 5, length: 0)
+        #expect(try !press(123))
+        shelf.clearQueryAndFocus()
+        #expect(try press(124) && shelf.selectedID != shelf.visibleItems.first?.id)
+        box.collapse()
 
         // Closed, it still names the kind the shelf is filtered by.
         shelf.filter(by: .text)

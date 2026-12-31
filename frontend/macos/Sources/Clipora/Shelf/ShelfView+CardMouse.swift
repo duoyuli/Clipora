@@ -15,7 +15,6 @@ extension ShelfView {
     func cardMouseDown(_ card: CardView, event: NSEvent) {
         guard let app, let item = card.item else { return }
         if ProcessInfo.processInfo.systemUptime < suppressClicksUntil { return }
-        searchBox.collapse()
         searchBox.focus()
         let flags = event.modifierFlags.intersection([.command, .shift])
         if !flags.isEmpty {

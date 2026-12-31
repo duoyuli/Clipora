@@ -16,7 +16,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     var onFilter: (() -> Void)?
     /// `preferredWidth` changed.
     var onResize: (() -> Void)?
-    /// Opened by a click, ⌘F or typing; stays open until `collapse()`.
+    /// Opened by a click, ⌘F or typing. Emptying it doesn't close it; Esc or a click elsewhere does.
     private var isOpen = false
     var isExpanded: Bool { isOpen || !textField.stringValue.isEmpty }
     private var isHovering = false { didSet { needsDisplay = true } }
@@ -181,6 +181,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
             let length = textField.stringValue.utf16.count
             editor.selectedRange = NSRange(location: length, length: 0)
         }
+        watchText()
         updateCaret()
     }
 
@@ -202,10 +203,15 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     private func applyAppearance() {
         clearButton.isHidden = textField.stringValue.isEmpty
         filterButton.isHidden = !isExpanded && kind == nil
-        textField.placeholderAttributedString = NSAttributedString(string: isExpanded ? Self.openPrompt : Self.closedPrompt, attributes: [
-            .font: Fonts.system(13),
-            .foregroundColor: NSColor.dynamic(light: NSColor(hex: "#5F5F68"), dark: NSColor.white.withAlphaComponent(0.74))
-        ])
+        // Setting the prompt while an input method is composing makes it lose the letters typed so far.
+        // It is only visible in an empty field anyway.
+        let prompt = isExpanded ? Self.openPrompt : Self.closedPrompt
+        if textField.stringValue.isEmpty, textField.placeholderAttributedString?.string != prompt {
+            textField.placeholderAttributedString = NSAttributedString(string: prompt, attributes: [
+                .font: Fonts.system(13),
+                .foregroundColor: NSColor.dynamic(light: NSColor(hex: "#5F5F68"), dark: NSColor.white.withAlphaComponent(0.74))
+            ])
+        }
         let kindColor = NSColor.dynamic(light: NSColor(hex: "#0B4FA8"), dark: .white)
         filterButton.image = symbolImage(kind.map(CardView.symbolName) ?? "line.3.horizontal.decrease", pointSize: kind == nil ? 13 : 11, weight: .medium)
         filterButton.contentTintColor = kind == nil ? Palette.textPrimary : kindColor
@@ -224,8 +230,29 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         (textField.currentEditor() as? NSTextView)?.insertionPointColor = isExpanded ? Palette.textPrimary : .clear
     }
 
+    /// The text field reports nothing while an input method is composing, so follow the text itself:
+    /// the box opens with the first letter, and stays open if the letters are deleted again.
+    private weak var watchedText: NSTextStorage?
+
+    private func watchText() {
+        guard let text = (textField.currentEditor() as? NSTextView)?.textStorage, text !== watchedText else { return }
+        if let watchedText { NotificationCenter.default.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: watchedText) }
+        watchedText = text
+        NotificationCenter.default.addObserver(self, selector: #selector(textEdited), name: NSTextStorage.didProcessEditingNotification, object: text)
+    }
+
+    @objc private func textEdited(_ notification: Notification) {
+        // Not in the middle of the edit.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let isEmpty = self.textField.stringValue.isEmpty
+            guard self.clearButton.isHidden != isEmpty || !isEmpty && !self.isOpen else { return }
+            if !isEmpty { self.isOpen = true }
+            self.stateChanged()
+        }
+    }
+
     func controlTextDidChange(_ obj: Notification) {
-        // Also while an input method is composing.
         if !textField.stringValue.isEmpty { isOpen = true }
         stateChanged()
         // While an input method is composing (marked text), don't filter by the raw pinyin;
@@ -235,6 +262,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidBeginEditing(_ obj: Notification) {
+        watchText()
         updateAppearance()
     }
 

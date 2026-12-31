@@ -241,7 +241,12 @@ final class ShelfWindowController {
 
     private func handleLocalMouseDown(_ event: NSEvent) -> NSEvent? {
         guard isShown, let app else { return event }
-        if event.window === panel { return event }
+        if event.window === panel {
+            // A click anywhere else on the shelf leaves the search box.
+            let box = shelfView.searchBox
+            if !box.bounds.contains(box.convert(event.locationInWindow, from: nil)) { box.collapse() }
+            return event
+        }
         if app.quickLook.isOpen || app.dialogController.isOpen || app.isMenuTracking { return event }
         if let toastWindow = app.toastWindowForEventHandling, event.window === toastWindow { return event }
         guard let window = event.window else { return event }
@@ -319,6 +324,15 @@ final class ShelfWindowController {
             return true
         }
 
+        // ← and → move through the search text first: → goes on to the cards from its end, and ← comes
+        // back from the first card.
+        if flags.isEmpty, code == 123 || code == 124, !shelfView.isMultiSelecting,
+           let editor = shelfView.searchBox.textField.currentEditor(), !editor.string.isEmpty {
+            let atEnd = editor.selectedRange == NSRange(location: editor.string.utf16.count, length: 0)
+            let onFirstCard = shelfView.selectedID == shelfView.visibleItems.first?.id
+            if !atEnd || code == 123 && onFirstCard { return false }
+        }
+
         // Arrow selection and ⌘↑ / ⌘↓ first/last
         if flags.isEmpty, code == 123 {
             shelfView.moveSelection(by: -1)
@@ -347,12 +361,8 @@ final class ShelfWindowController {
 
         // Backspace / Fn+Delete: delete selected card when query empty, else edit search
         if (code == 51 || code == 117), flags.isEmpty, shelfView.queryIsEmpty {
-            // In the open search box it looks like editing text, so it must not reach the cards,
-            // not even when the key is held down until the last character is gone.
-            if shelfView.searchBox.isExpanded {
-                if !event.isARepeat { shelfView.searchBox.collapse() }
-                return true
-            }
+            // In the open search box it looks like editing text, so it must not reach the cards.
+            if shelfView.searchBox.isExpanded { return true }
             if let item = shelfView.selectedItem {
                 app.deleteItem(item)
             }

@@ -1,5 +1,23 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.11
+
+### 修复
+
+- 用拼音等输入法搜索时，第一个字母不再丢失，搜索框从第一个字母开始就会展开。
+- 删空搜索文字后，搜索框保持展开。按 Esc 或点击别处才会收起。
+- 在搜索框里可以用 ← → 移动光标了。光标在末尾时按 → 选择卡片，在第一张卡片上按 ← 回到文字。
+
+<details><summary>English</summary>
+
+### Fixed
+
+- Searching with an input method such as Pinyin no longer loses the first letter, and the search box opens from the first letter on.
+- The search box stays open after you delete the text. It closes when you press Esc or click elsewhere.
+- ← and → now move the cursor in the search text. From the end of the text, → goes on to the cards, and ← on the first card goes back to the text.
+
+</details>
+
 ## 2026.12.31.10
 
 ### 新功能
