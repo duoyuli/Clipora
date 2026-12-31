@@ -318,8 +318,9 @@ public enum ClipParser {
 
         // 2. Image
         var imageCandidate = images.first { $0.data.count <= limits.maxAttachmentBytes } ?? images.first
-        if let image = imageCandidate, image.data.count > limits.maxAttachmentBytes, let png = pngData(from: image.data), png.count <= limits.maxAttachmentBytes {
-            // Browsers may offer only an uncompressed TIFF, which passes the limit at about 4K.
+        if let image = imageCandidate, ["public.tiff", "com.microsoft.bmp"].contains(image.uti),
+           let png = pngData(from: image.data), png.count < image.data.count {
+            // Usually uncompressed: a full-screen image takes 20 MB or more, and 4K passes the limit.
             imageCandidate = (png, "public.png")
         }
         if let image = imageCandidate {
@@ -586,12 +587,12 @@ public enum ClipParser {
         return imageTypePriority.first { $0.uti == type.identifier }?.type
     }
 
+    /// Lossless copy with the same resolution, or nil when PNG cannot hold it (several pages).
     private static func pngData(from data: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) == 1 else { return nil }
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationAddImageFromSource(destination, source, 0, nil)
         return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 

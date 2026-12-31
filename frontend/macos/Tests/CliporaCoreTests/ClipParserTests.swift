@@ -109,7 +109,7 @@ struct ClipParserTests {
         let tiffClip = try #require(TestSupport.parse(TestSupport.snapshot([(.tiff, tiff)])))
         #expect(tiffClip.kind == .image)
         #expect(tiffClip.imageSize == PixelSize(width: 20, height: 10))
-        #expect(tiffClip.payloadType == "public.tiff")
+        #expect(tiffClip.payloadType == "public.png")
     }
 
     @Test("image takes precedence over text and files take precedence over image")
@@ -173,6 +173,31 @@ struct ClipParserTests {
         #expect(type("Library/Mobile Documents/a.png") == nil)
         #expect(type("Library/Containers/com.example.chat/Data/a.gif") == nil)
         #expect(type("Library/Containers/com.example.chat/Data/a.pdf") == nil)
+    }
+
+    @Test("a TIFF is saved as a smaller PNG with the same pixels and resolution; several pages stay a TIFF")
+    func tiffBecomesPNG() throws {
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        for x in 0..<64 { for y in 0..<32 { rep.setColor(NSColor(deviceRed: CGFloat(x) / 63, green: CGFloat(y) / 31, blue: 0.5, alpha: 1), atX: x, y: y) } }
+        rep.size = NSSize(width: 32, height: 16) // Retina: 144 dpi.
+        let tiff = try #require(rep.tiffRepresentation)
+        let clip = try #require(TestSupport.parse(TestSupport.snapshot([(.tiff, tiff)])))
+        #expect(clip.payloadType == "public.png")
+        #expect(clip.byteSize < tiff.count)
+        let saved = try #require(clip.payloadData.flatMap(NSBitmapImageRep.init(data:)))
+        #expect(saved.pixelsWide == 64 && saved.pixelsHigh == 32)
+        #expect(abs(saved.size.width - 32) < 0.1)
+        let original = try #require(NSBitmapImageRep(data: tiff))
+        var before = [Int](repeating: 0, count: 4), after = before
+        for (x, y) in [(0, 0), (63, 31), (20, 9), (41, 27)] {
+            original.getPixel(&before, atX: x, y: y)
+            saved.getPixel(&after, atX: x, y: y)
+            #expect(before == after)
+        }
+
+        let pages = try #require(NSBitmapImageRep.representationOfImageReps(in: [rep, rep], using: .tiff, properties: [:]))
+        #expect(TestSupport.parse(TestSupport.snapshot([(.tiff, pages)]))?.payloadData == pages)
     }
 
     @Test("an uncompressed TIFF over the limit is saved as PNG")
