@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version $version" >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "Invalid version $version" >&2; exit 1; }
 bash scripts/build.sh
 
 out="$PWD/dist"

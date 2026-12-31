@@ -4,43 +4,63 @@
 
 # Clipora
 
-**Clipboard history for Mac. Copy everything you need, then paste in any order.**
+**Clipboard history for Mac. Find anything you’ve copied, and keep it all on your Mac.**
 
 [Download for macOS](https://github.com/duoyuli/Clipora/releases/latest) · [Release notes](CHANGELOG.md) · [简体中文](README.zh-CN.md)
 
-Requires Apple silicon and macOS 14 or later. This build is self-signed and hasn’t been notarized by Apple.
+Requires Apple silicon and macOS 14 or later
 
 </div>
 
-A friend sends their address, name and phone number in a chat. You copy all three, switch to the shipping form and see that it asks for their name first. You press **⌘V** and get the phone number. Back to the chat to find their name and address again.
+Clipora remembers the text, links, images and files you copy. Press **⇧⌘V** (customizable) in any app to open your history, pick an item with the arrow keys and press Return to paste it.
 
-With Clipora, you can stay on the form. Press **⇧⌘V** and all three items are there. Select the name and press Return, then paste the phone number and address in the order the form asks for them. It doesn’t matter how far the chat has scrolled since then.
+## What it’s good for
 
-## Frequently asked questions
+**Filling in forms without switching back and forth**
 
-**Can I find an address I copied last week?**
+A shipping form wants a name, phone number and address. Copy all three from the chat, switch to the form, then press **⇧⌘V** in each field and pick the one you need. The order you copied them in doesn’t matter.
 
-Press **⇧⌘V** and type the street name to search. Clipora keeps history for 30 days by default. Older items may be cleared sooner if you reach the 2 GB limit.
+**Getting back something you just copied over**
 
-**Can I keep an address I share all the time?**
+You copied a paragraph, then copied something else before pasting it. Open your history and the paragraph is still there.
 
-Yes. Right-click its card, choose **Pin to** and pick a pinboard. You’ll find it there even after automatic cleanup.
+**Finding something from a few days ago**
 
-**Can I paste text from a webpage without its fonts and colors?**
+Open your history and type a few words you remember. You can also search by file name or by the app you copied from, such as “Safari”. Text inside images isn’t searchable.
 
-Yes. Right-click the text card and choose **Paste as Plain Text**.
+**Keeping things you send all the time**
 
-**Does Clipora upload my clipboard? What about passwords?**
+For addresses, billing details or standard replies, right-click the card, choose **Pin to** and pick a pinboard. Automatic cleanup never removes pinned items.
 
-Your history stays on your Mac. No account is needed. Passwords that Clipora doesn’t recognize can end up in your history. Use **Privacy** settings to exclude your password manager and any other apps you’d like to keep out of your history.
+**Pasting from the web without the formatting**
 
-**Why does pasting need permission?**
+Right-click the card and choose **Paste as Plain Text** to drop the fonts and colors. To do this every time, turn on **Always paste as plain text** in **Settings → General**.
 
-Direct Paste needs permission to press **⌘V** for you. You can skip it and press Return to copy the selected item, then **⌘V** to paste it yourself.
+## Privacy
 
-<details>
-<summary>Used Paste Native before?</summary>
+**Your clipboard is never uploaded.** History is stored on this Mac in `~/Library/Application Support/Clipora/`. Clipora has no accounts, cloud sync or usage tracking.
 
-Quit Paste Native before opening Clipora for the first time. Clipora may use your existing history in place, so keep the entire `~/Library/Application Support/PasteNative/` folder.
+**It only goes online for updates.** Clipora asks GitHub for a new version every hour and downloads updates from there. These requests never include clipboard content. Turning off **Update automatically** stops automatic downloads, but not the check itself. Previewing a link doesn’t open the page.
 
-</details>
+**Passwords are skipped by default.** Clipora ignores copies from common password managers, including 1Password, Bitwarden and Keychain Access, and anything another app marks as confidential. Detection can miss some passwords, so exclude any other apps you don’t want recorded in **Settings → Privacy**.
+
+**You can delete history at any time.** By default, Clipora keeps 30 days of history and uses up to 2 GB, removing the oldest items first. You can change both limits, delete single items, or clear everything in **Settings → History**. Clearing keeps pinned items, so unpin anything you want removed too.
+
+> [!NOTE]
+> Clipora doesn’t encrypt your history separately, so people or programs with access to your Mac account may be able to read it. We recommend turning on FileVault. If you back up your whole Mac with Time Machine or a similar tool, the backup may include your history.
+
+## Install
+
+1. [Download the DMG](https://github.com/duoyuli/Clipora/releases/latest), open it and drag Clipora into Applications.
+2. Open Clipora. This build is self-signed and hasn’t been notarized by Apple, so macOS may block it the first time. If you downloaded it from this repository, go to **System Settings → Privacy & Security** and click **Open Anyway**.
+3. To paste directly with Return, follow the permission prompt in **Settings → General**. Clipora uses this permission to press **⌘V** for you. Without it, Return copies the item and you press **⌘V** yourself.
+
+## Shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Open history | **⇧⌘V** (customizable) |
+| Select | **←** **→** |
+| Paste the selected item | **Return** |
+| Quick Look | **Space** |
+| Pin, delete or paste as plain text | Right-click a card |

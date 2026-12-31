@@ -1,21 +1,51 @@
-# Clipora v2026.12.31
+# 更新记录 / Changelog
 
-## Automatic updates for macOS
+## 2026.12.31.1
 
-You no longer need to visit GitHub to install each new release. It downloads updates in the background and waits until your Mac has been idle for at least a minute before restarting Clipora to install them.
+### 新功能
 
-**Already installed 2026.12.31?** Check **Settings → General**. If **Update automatically** is missing, you have an earlier build of the same version. Reinstall once from the DMG below to get automatic updates. If the switch is there, you’re all set. It’s on by default. Turn it off to choose when to download and install updates.
+- 复制过的文字、链接、图片、富文本和文件都会留在历史记录里。在任何应用里按 ⇧⌘V（可自定义）打开，用方向键选一条，按回车就能粘贴到刚才的应用。直接粘贴需要在「偏好设置 → 通用」里授权；不授权时，按回车会先复制，再自己按 ⌘V。
+- 输入几个字就能搜索历史记录，也可以搜文件名或来源应用。
+- 常用内容可以钉到记事板，自动清理时会保留。记事板可以建多个，分别起名、选颜色，里面的卡片能拖动排序。
+- 按空格快速查看完整内容，不用先粘贴出来。
+- 右键可以粘贴为纯文本，去掉原来的字体和颜色。想每次都这样，在「偏好设置 → 通用」里打开「始终粘贴为纯文本」。
+- 误删的卡片可以在提示消失前撤销。
+- 历史记录默认保留 30 天、最多占用 2 GB，都可以在「偏好设置 → 历史记录」里修改。改小后如果会删掉旧记录，会先告诉你要删多少条，确认后才清理。
+- 支持简体中文和英文，以及浅色和深色外观。
+- 新版本会在后台下载，等 Mac 空闲时重启 Clipora 完成安装。可以在「偏好设置 → 通用」里关闭「自动更新」。
 
-[Download Clipora 2026.12.31 for macOS (DMG)](https://github.com/duoyuli/Clipora/releases/download/v2026.12.31/Clipora-macOS-2026.12.31.dmg) · Apple silicon · macOS 14 or later
+### 隐私
 
-Open the DMG and drag Clipora into Applications. This build is self-signed and hasn’t been notarized by Apple. [Setup and shortcuts](https://github.com/duoyuli/Clipora/blob/main/README.md)
+- 剪贴板内容只保存在这台 Mac 上，不会上传，也不需要账号。Clipora 只在检查和下载更新时联网。
+- 默认不记录来自常见密码管理器的内容，以及被其他应用标记为保密的内容。识别可能有遗漏，不想被记录的应用可以在「偏好设置 → 隐私」里排除。
 
-## 中文 · macOS 版支持自动更新
+### 其他
 
-以后有新版本时，不用再到 GitHub 手动下载安装包。Clipora 会在后台下载更新，等 Mac 空闲至少一分钟后，再重启 Clipora 完成安装。
+- 已经装了 2026.12.31 的，会自动更新到这一版。如果「偏好设置 → 通用」里没有「自动更新」，请用下面的安装包重新安装一次。
+- 这一版使用自签名证书，未经 Apple 公证。首次打开如果被 macOS 拦截，请到「系统设置 → 隐私与安全性」点「仍要打开」。
 
-**已经装了 2026.12.31？** 打开「偏好设置 → 通用」。如果找不到「自动更新」，说明装的是同一版本的早期构建，需要用下面的 DMG 重新安装一次才能自动更新。如果已有这个开关，就不用重装。自动更新默认开启，想自己决定何时下载和安装，可以关闭它。
+<details><summary>English</summary>
 
-[下载 Clipora 2026.12.31 macOS 版（DMG）](https://github.com/duoyuli/Clipora/releases/download/v2026.12.31/Clipora-macOS-2026.12.31.dmg) · Apple 芯片 · macOS 14 或更高版本
+### New
 
-打开 DMG，把 Clipora 拖进「应用程序」。当前版本使用自签名证书，未经 Apple 公证。[安装与快捷键](https://github.com/duoyuli/Clipora/blob/main/README.zh-CN.md)
+- Text, links, images, rich text and files you copy stay in your history. Press ⇧⌘V (customizable) in any app to open it, pick an item with the arrow keys and press Return to paste it into the app you were using. Pasting directly needs permission, which you can grant in Settings → General; without it, Return copies the item and you press ⌘V yourself.
+- Type a few words to search your history. You can also search by file name or by the app you copied from.
+- Pin things you use often to a pinboard, where automatic cleanup leaves them alone. Create as many pinboards as you like, give each a name and color, and drag cards to reorder them.
+- Press Space to see the full content of an item without pasting it first.
+- Right-click to paste as plain text, without the original fonts and colors. To do this every time, turn on "Always paste as plain text" in Settings → General.
+- Deleted a card by mistake? Undo it before the message disappears.
+- History is kept for 30 days and uses up to 2 GB by default. Change both in Settings → History. If a lower limit would remove old items, Clipora tells you how many and waits for you to confirm.
+- Available in English and Simplified Chinese, with light and dark appearance.
+- New versions download in the background, and Clipora restarts to install them when your Mac is idle. You can turn off "Update automatically" in Settings → General.
+
+### Privacy
+
+- Your clipboard stays on this Mac. It is never uploaded, and no account is needed. Clipora only goes online to check for and download updates.
+- By default, Clipora doesn't record copies from common password managers or anything another app marks as confidential. Detection can miss some, so exclude any other apps you don't want recorded in Settings → Privacy.
+
+### Other
+
+- If you have 2026.12.31, it updates to this version automatically. If "Update automatically" is missing from Settings → General, reinstall once using the download below.
+- This version is self-signed and hasn't been notarized by Apple. If macOS blocks it the first time, go to System Settings → Privacy & Security and click "Open Anyway".
+
+</details>

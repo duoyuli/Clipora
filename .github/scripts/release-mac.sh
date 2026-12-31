@@ -17,6 +17,21 @@ check_source() {
     tags=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[].ref')
     if grep -Fxq "refs/tags/$tag" <<< "$tags"; then fail "Tag $tag already exists."; fi
 }
+
+# The version's section of CHANGELOG.md, then what to download.
+notes=$(awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md)
+[[ -n "${notes//[[:space:]]/}" ]] || fail "CHANGELOG.md has no section \"## $version\"."
+file="Clipora-macOS-$version.dmg"
+notes="$notes
+
+---
+
+## 下载 / Download
+
+| 平台 / Platform | 系统要求 / Requirements | 安装用这个 / Installation |
+| --- | --- | --- |
+| macOS | macOS 14 以上，Apple 芯片（M 系列）<br>macOS 14 or later, Apple silicon (M series) | [$file](https://github.com/$repo/releases/download/$tag/$file) |"
+
 check_source
 (cd frontend/macos && swift test --no-parallel)
 CLIPORA_UPDATE_URL="https://api.github.com/repos/$repo" bash frontend/macos/scripts/package.sh
@@ -24,7 +39,7 @@ codesign --verify -R="identifier \"io.github.duoyuli.clipora\" and certificate l
     fail "Not signed with the release certificate: installed apps would refuse this update."
 check_source
 dist=frontend/macos/dist
-asset="$dist/Clipora-macOS-$version.dmg"
+asset="$dist/$file"
 gh release create "$tag" "$asset" "$asset.sha256" "$dist/Clipora-Update-macOS-$version.tar.gz" \
     "$dist/Clipora-Update-manifest.json" --repo "$repo" --target "$head" \
-    --title "Clipora $version" --generate-notes
+    --title "Clipora $version" --notes "$notes"
