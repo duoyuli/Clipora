@@ -1,5 +1,19 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.14
+
+### 改进
+
+- 面板右上角的提示更好认：键盘按键画成按键，鼠标操作画成鼠标，并标出该按左键还是右键。
+
+<details><summary>English</summary>
+
+### Improved
+
+- The hints at the top right of the shelf are easier to read: keys look like keys, and mouse actions show a mouse with the button to press filled in.
+
+</details>
+
 ## 2026.12.31.13
 
 ### 改进

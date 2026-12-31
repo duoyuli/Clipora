@@ -405,8 +405,8 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         segments.append(HintSegment(keys: ["←", "→"], text: L("选择", "Select")))
         segments.append(HintSegment(keys: ["↩"], text: L("粘贴", "Paste")))
         segments.append(HintSegment(keys: [L("空格", "Space")], text: L("快速查看", "Quick Look")))
-        segments.append(HintSegment(keys: [L("右键", "Right-click")], text: L("钉起来 · 删除", "Pin · Delete")))
-        segments.append(HintSegment(keys: [L("⌘ 点按", "⌘-click")], text: L("多选", "Select several")))
+        segments.append(HintSegment(mouse: .right, text: L("更多操作", "More")))
+        segments.append(HintSegment(keys: ["⌘"], mouse: .left, text: L("多选", "Multi-select")))
         hintsView.segments = segments
     }
 

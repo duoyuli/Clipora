@@ -1,8 +1,12 @@
 import AppKit
 import CliporaCore
 
+/// What to press, then what it does. Keys are drawn as key caps, a mouse button as a mouse with that side filled.
 struct HintSegment {
+    enum MouseButton { case left, right }
+
     var keys: [String] = []
+    var mouse: MouseButton?
     var text: String
     var color: NSColor?
     var isDragIcon: Bool = false
@@ -17,6 +21,7 @@ final class HintsView: NSView {
     private let keyGap: CGFloat = 3
     private let textGap: CGFloat = 4
     private let segmentGap: CGFloat = 14
+    private let mouseSize = NSSize(width: 11, height: 15)
 
     private func keySize(_ key: String) -> NSSize {
         let w = ceil((key as NSString).size(withAttributes: [.font: keyFont]).width)
@@ -33,9 +38,27 @@ final class HintsView: NSView {
             w += keySize(key).width
             if i < segment.keys.count - 1 { w += keyGap }
         }
-        if !segment.keys.isEmpty { w += textGap }
+        if segment.mouse != nil { w += (segment.keys.isEmpty ? 0 : textGap) + mouseSize.width }
+        if !segment.keys.isEmpty || segment.mouse != nil { w += textGap }
         w += textWidth(segment)
         return w
+    }
+
+    private func drawMouse(_ button: HintSegment.MouseButton, at origin: NSPoint) {
+        let rect = NSRect(origin: origin, size: mouseSize).insetBy(dx: 0.5, dy: 0.5)
+        let body = NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2)
+        let split = rect.minY + 6
+        Palette.textSecondary.set()
+        NSGraphicsContext.saveGraphicsState()
+        body.addClip()
+        NSRect(x: button == .left ? rect.minX : rect.midX, y: rect.minY, width: rect.width / 2, height: split - rect.minY).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        body.move(to: NSPoint(x: rect.minX, y: split))
+        body.line(to: NSPoint(x: rect.maxX, y: split))
+        body.move(to: NSPoint(x: rect.midX, y: rect.minY))
+        body.line(to: NSPoint(x: rect.midX, y: split))
+        body.lineWidth = 1
+        body.stroke()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -96,7 +119,12 @@ final class HintsView: NSView {
                 x += size.width
                 if i < segment.keys.count - 1 { x += keyGap }
             }
-            if !segment.keys.isEmpty { x += textGap }
+            if let mouse = segment.mouse {
+                if !segment.keys.isEmpty { x += textGap }
+                drawMouse(mouse, at: NSPoint(x: x, y: y + (18 - mouseSize.height) / 2))
+                x += mouseSize.width
+            }
+            if !segment.keys.isEmpty || segment.mouse != nil { x += textGap }
             let labelAttrs: [NSAttributedString.Key: Any] = [
                 .font: segment.color == nil ? textFont : Fonts.system(10.8, .medium),
                 .foregroundColor: color
