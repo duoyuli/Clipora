@@ -18,51 +18,27 @@ Clipora remembers the text, links, images and files you copy. Press **⌘P** (cu
 
 ### Everyday
 
-**Filling in forms without switching back and forth**
-
-A shipping form wants a name, phone number and address. Copy all three from the chat, switch to the form, then press **⌘P** in each field and pick the one you need. The order you copied them in doesn’t matter.
-
-**Getting back something you just copied over**
-
-You copied a paragraph, then copied something else before pasting it. Open your history and the paragraph is still there.
-
-**Finding something from a few days ago**
-
-Open your history and type a few words you remember. You can also search by file name or by the app you copied from, such as “Safari”. Click the button at the right end of the search box to see only text, links, images, rich text or files. Text inside images isn’t searchable.
+- **Fill in forms:** copy the name, phone number and address in one go, then press **⌘P** in each field.
+- **Recover what you copied over:** copied something else? The previous item is still in your history.
+- **Find something from days ago:** type a few words, an app or a file name, or show only one type.
 
 ### Coding
 
-**Moving several pieces of code at once**
-
-Copy the function name, the config value and the error message one after another, then go back to your editor and paste each where it belongs. No need to switch back for every piece.
-
-**Keeping commands and snippets handy**
-
-For deploy commands, SQL queries or boilerplate, right-click the card, choose **Pin to** and pick a pinboard. Next time, type part of the command to find it. Automatic cleanup never removes pinned items.
+- **Move code around:** copy function names, config values and errors in a row, then paste each where it belongs.
+- **Save commands and snippets:** pin them to a pinboard, where automatic cleanup never removes them.
 
 ### Design
 
-**Keeping a project’s material together**
-
-Create a pinboard for each project, give it a name and color, and pin its brand color codes, reference links, icons and approved copy. Drag cards to reorder them. Files copied from Finder aren’t duplicated, so you can’t paste one after the original is moved or deleted.
-
-**Finding the right screenshot**
-
-Filter by **Image**, move through them with the arrow keys and press Space for a larger view before you paste.
+- **Collect project material:** keep color codes, links, icons and copy on one pinboard per project, and drag to reorder.
+- **Find a screenshot:** filter by **Image** and press Space for a larger view before you paste.
 
 ### Writing and messages
 
-**Gathering first, writing later**
+- **Gather research:** copy quotes, figures and links as you go, and use them when you write. Press Space to see the source app.
+- **Send the same things again:** keep addresses, billing details and standard replies pinned together.
+- **Drop web formatting:** right-click and choose **Paste as Plain Text**, or make it the default in **Settings → General**.
 
-Copy quotes, figures and links as you research, then pull them in one by one as you write. Forgot where something came from? Press Space to see which app you copied it from and when.
-
-**Sending the same things over and over**
-
-Pin addresses, billing details and standard replies to one pinboard, and they’re ready to paste whenever you need them.
-
-**Pasting from the web without the formatting**
-
-Right-click the card and choose **Paste as Plain Text** to drop the fonts and colors. To do this every time, turn on **Always paste as plain text** in **Settings → General**.
+To pin a card, right-click it and choose **Pin to**. Text inside images isn’t searchable. Files copied from Finder aren’t duplicated, so you can’t paste one after the original is moved or deleted.
 
 ## Privacy
 
