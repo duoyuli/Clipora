@@ -7,24 +7,10 @@ import Carbon
 @Suite("App paths, launch options and hotkeys")
 struct AppPathsHotkeyTests {
 
-    @Test("Prefer a Clipora library, reuse a previous database on upgrade")
-    func libraryUpgrade() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let old = AppPaths(dataDir: root.appendingPathComponent("PasteNative", isDirectory: true))
-        let current = root.appendingPathComponent("Clipora", isDirectory: true)
-        try old.ensureDirectories()
-        defer { try? FileManager.default.removeItem(at: root) }
-        #expect(AppPaths.defaultDataDir(in: root) == current)
-        try Data().write(to: old.databaseURL)
-        #expect(AppPaths.defaultDataDir(in: root) == old.dataDir)
-        try AppPaths(dataDir: current).ensureDirectories()
-        #expect(AppPaths.defaultDataDir(in: root) == current)
-    }
-
     @Test("data dir precedence: --data-dir > CLIPORA_DATA_DIR > default")
     func dataDirResolution() {
         let defaultPaths = AppPaths.resolve(arguments: ["Clipora"], environment: [:])
-        #expect(defaultPaths.dataDir == AppPaths.defaultDataDir())
+        #expect(defaultPaths.dataDir.path == NSHomeDirectory() + "/Library/Application Support/Clipora")
         #expect(defaultPaths.databaseURL.lastPathComponent == "paste.sqlite")
         #expect(defaultPaths.attachmentsDirectory.lastPathComponent == "attachments")
         #expect(!defaultPaths.dataDir.path.contains("com.wiheads.paste"))

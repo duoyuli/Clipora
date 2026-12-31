@@ -163,7 +163,6 @@ public enum RetentionTrigger: String, Equatable, Sendable {
     case periodic
     case startup
     case uiOpen
-    case migration
     case settings
 }
 
@@ -201,14 +200,12 @@ public struct RetentionRunResult: Equatable, Sendable {
     /// Unpinned single cards whose own estimate exceeds the quota (kept; single-card detail).
     public let oversizedItemIDs: [String]
     public let oversizedItemBytes: Int64
-    /// True when no cleanup ran because the rules are not active (pending confirmation / deferred).
-    public let wasSkipped: Bool
 
     public var didDelete: Bool { !deletedExpired.isEmpty || !deletedForSpace.isEmpty }
     public var deletedCount: Int { deletedExpired.count + deletedForSpace.count }
     /// Actual bytes released, measured before/after (`usageBefore - usageAfter`, clamped ≥ 0).
     public var freedBytes: Int64 { max(0, usageBefore - usageAfter) }
-    public var isOverQuota: Bool { !wasSkipped && usageAfter > quotaBytes }
+    public var isOverQuota: Bool { usageAfter > quotaBytes }
 
     /// Stable fingerprint of the over-limit state (cause + quota + protected set) so the app
     /// layer can suppress repeated Toasts while the state is unchanged.
@@ -218,7 +215,7 @@ public struct RetentionRunResult: Equatable, Sendable {
     }
 }
 
-/// Preview of what changing the retention limits (or enabling legacy defaults) would delete.
+/// Preview of what changing the retention limits would delete.
 /// Calculated without deleting anything.
 public struct RetentionPlan: Equatable, Sendable {
     public let oldLimits: RetentionLimits
@@ -236,7 +233,6 @@ public struct RetentionPlan: Equatable, Sendable {
     public let estimatedFreedBytes: Int64
     public let estimatedUsageAfter: Int64
     public let protectedExceedsQuota: Bool
-    public let isLegacyMigration: Bool
 
     /// Any planned deletion requires explicit user confirmation.
     public var requiresConfirmation: Bool { !itemsToDelete.isEmpty }
@@ -249,13 +245,6 @@ public enum RetentionChangeResult: Equatable, Sendable {
 }
 
 public typealias RetentionChangeOutcome = RetentionChangeResult
-
-public enum LegacyRetentionOutcome: Equatable, Sendable {
-    case notLegacy
-    case migratedDirectly(RetentionPlan)
-    case pendingConfirmation(RetentionPlan)
-    case deferred(RetentionPlan)
-}
 
 public struct ClearHistoryPlan: Equatable, Sendable {
     public let itemsToDelete: [ClipItem]
@@ -418,8 +407,6 @@ public final class SQLiteStore {
     private let lock = NSRecursiveLock()
     /// Cached lower bound of an empty-schema database + minimal WAL/SHM bytes.
     private var baseOverheadCache: Int64?
-    /// Pending legacy-migration preview (in-memory only; never persisted as pending).
-    public private(set) var pendingRetentionPlan: RetentionPlan?
 
     // MARK: Lifecycle
 
@@ -864,8 +851,7 @@ public final class SQLiteStore {
 
     /// Save a captured clip. Identical content hash updates time/source and keeps pins (E-6);
     /// after the transaction commits a retention check runs with trigger `.save` and
-    /// `keepItemID` = the saved item. The check is skipped (no deletion)
-    /// while the retention rules are pending confirmation or deferred.
+    /// `keepItemID` = the saved item.
     @discardableResult
     public func save(_ captured: CapturedClip, now: Date = Date()) throws -> SaveResult {
         lock.lock(); defer { lock.unlock() }
@@ -1395,12 +1381,7 @@ public final class SQLiteStore {
 
     /// The required `retention check ...` log line; no content is logged.
     public static func retentionLogLine(for result: RetentionRunResult) -> String {
-        let causeText: String
-        if result.wasSkipped {
-            causeText = "skipped"
-        } else {
-            causeText = result.cause?.rawValue ?? "none"
-        }
+        let causeText = result.cause?.rawValue ?? "none"
         return "retention check trigger=\(result.trigger.rawValue) deletedExpired=\(result.deletedExpired.count) deletedSpace=\(result.deletedForSpace.count) usage=\(result.usageAfter) quota=\(result.quotaBytes) cause=\(causeText)"
     }
 
@@ -1415,8 +1396,7 @@ public final class SQLiteStore {
     ///    (own estimate > quota) and (for `.save`) `keepItemID`; if `baseOverhead + protected`
     ///    already exceeds quota, delete nothing; otherwise delete oldest unpinned candidates
     ///    one by one (reclaim + re-measure each step) until `usage ≤ quota`.
-    /// Does nothing while the state is pending confirmation / deferred (legacy undecided
-    /// included). Logs one `retention check ...` line via NSLog.
+    /// Logs one `retention check ...` line via NSLog.
     @discardableResult
     public func enforceRetention(now: Date = Date(), trigger: RetentionTrigger, keepItemID: String? = nil) throws -> RetentionRunResult {
         lock.lock(); defer { lock.unlock() }
@@ -1427,17 +1407,6 @@ public final class SQLiteStore {
     private func enforceRetentionUnlocked(now: Date, trigger: RetentionTrigger, keepItemID: String?) throws -> RetentionRunResult {
         let prefs = try loadPreferencesUnlocked()
         let limits = prefs.limits
-        let quota = limits.diskQuotaBytes
-        if prefs.isLegacyPayload || prefs.retentionSetup == .pendingConfirmation || prefs.retentionSetup == .deferred {
-            let usage = (try? measureDiskUsageUnlocked().totalBytes) ?? 0
-            let result = RetentionRunResult(trigger: trigger, retentionDays: limits.retentionDays, quotaBytes: quota,
-                                            deletedExpired: [], deletedForSpace: [], deletedAttachments: [],
-                                            usageBefore: usage, usageAfter: usage, cause: nil,
-                                            protectedBytes: 0, protectedFloorBytes: 0, stableProtectedBytes: 0,
-                                            oversizedItemIDs: [], oversizedItemBytes: 0, wasSkipped: true)
-            Self.logRetentionCheck(result)
-            return result
-        }
         let result = try performRetentionUnlocked(now: now, trigger: trigger, keepItemID: keepItemID, limits: limits)
         Self.logRetentionCheck(result)
         return result
@@ -1560,7 +1529,7 @@ public final class SQLiteStore {
                                   deletedAttachments: deletedAttachments, usageBefore: usageBefore,
                                   usageAfter: usage, cause: cause, protectedBytes: protectedBytes,
                                   protectedFloorBytes: protectedFloorBytes, stableProtectedBytes: stableProtectedBytes,
-                                  oversizedItemIDs: oversizedIDs, oversizedItemBytes: oversizedBytes, wasSkipped: false)
+                                  oversizedItemIDs: oversizedIDs, oversizedItemBytes: oversizedBytes)
     }
 
     /// Classify over-limit state without deleting anything (used for no-confirm setting changes).
@@ -1614,8 +1583,7 @@ public final class SQLiteStore {
                                   usageBefore: usage, usageAfter: usage, cause: cause,
                                   protectedBytes: protectedBytes, protectedFloorBytes: protectedFloorBytes,
                                   stableProtectedBytes: stableProtectedBytes,
-                                  oversizedItemIDs: oversizedIDs, oversizedItemBytes: oversizedBytes,
-                                  wasSkipped: false)
+                                  oversizedItemIDs: oversizedIDs, oversizedItemBytes: oversizedBytes)
     }
 
     // MARK: - Preview / change application
@@ -1626,7 +1594,7 @@ public final class SQLiteStore {
         _ = try ensureOpenUnlocked()
         try validateLimits(newLimits)
         let prefs = try loadPreferencesUnlocked()
-        return try buildRetentionPlanUnlocked(oldLimits: prefs.limits, newLimits: newLimits, now: now, isLegacyMigration: false)
+        return try buildRetentionPlanUnlocked(oldLimits: prefs.limits, newLimits: newLimits, now: now)
     }
 
     private func validateLimits(_ limits: RetentionLimits) throws {
@@ -1639,7 +1607,7 @@ public final class SQLiteStore {
     }
 
     private func buildRetentionPlanUnlocked(oldLimits: RetentionLimits, newLimits: RetentionLimits,
-                                            now: Date, isLegacyMigration: Bool) throws -> RetentionPlan {
+                                            now: Date) throws -> RetentionPlan {
         let quota = newLimits.diskQuotaBytes
         let usageNow = try measureDiskUsageUnlocked().totalBytes
         let items = try orderedItemsOldestFirstUnlocked()
@@ -1701,14 +1669,14 @@ public final class SQLiteStore {
                              totalCount: totalCount, pinnedCount: pinnedCount, protectedCount: protectedIDs.count,
                              expiredItems: expired, overQuotaItems: overQuota, itemsToDelete: toDelete,
                              estimatedFreedBytes: freed, estimatedUsageAfter: estimatedAfter,
-                             protectedExceedsQuota: protectedExceedsQuota, isLegacyMigration: isLegacyMigration)
+                             protectedExceedsQuota: protectedExceedsQuota)
     }
 
     /// Apply new retention limits.
     /// - If the plan would delete items and `confirmed == false`: returns `.confirmationRequired`
     ///   and changes nothing (preferences, items, attachments all untouched).
     /// - If the plan would delete items and `confirmed == true`: runs the real §5.3 cleanup with
-    ///   the new limits, persists the new limits with `retentionSetup = active`, returns `.applied`.
+    ///   the new limits, persists the new limits, returns `.applied`.
     /// - If the plan deletes nothing (raise, or lowering with nothing deletable): persists the
     ///   new limits immediately without deleting any data, returns `.applied` (may carry a
     ///   `cause` for the over-limit warning).
@@ -1717,18 +1685,15 @@ public final class SQLiteStore {
         _ = try ensureOpenUnlocked()
         try validateLimits(newLimits)
         let prefsBefore = try loadPreferencesUnlocked()
-        let plan = try buildRetentionPlanUnlocked(oldLimits: prefsBefore.limits, newLimits: newLimits, now: now, isLegacyMigration: false)
+        let plan = try buildRetentionPlanUnlocked(oldLimits: prefsBefore.limits, newLimits: newLimits, now: now)
         if plan.requiresConfirmation && !confirmed {
             return .confirmationRequired(plan)
         }
         var prefs = try loadPreferencesUnlocked()
         prefs.retentionDays = newLimits.retentionDays
         prefs.diskQuotaMB = newLimits.diskQuotaMB
-        prefs.retentionSetup = .active
-        prefs.isLegacyPayload = false
         if !plan.requiresConfirmation {
             try writePreferencesJSONUnlocked(prefs)
-            pendingRetentionPlan = nil
             let result = try noDeleteOverLimitResultUnlocked(trigger: .settings, limits: newLimits)
             Self.logRetentionCheck(result)
             return .applied(result)
@@ -1738,10 +1703,7 @@ public final class SQLiteStore {
         var finalPrefs = try loadPreferencesUnlocked()
         finalPrefs.retentionDays = newLimits.retentionDays
         finalPrefs.diskQuotaMB = newLimits.diskQuotaMB
-        finalPrefs.retentionSetup = .active
-        finalPrefs.isLegacyPayload = false
         try writePreferencesJSONUnlocked(finalPrefs)
-        pendingRetentionPlan = nil
         // The preferences write above lands in WAL; fold it and re-measure so the reported
         // usage matches the real post-change disk usage.
         _ = checkpointTruncateUnlocked()
@@ -1758,117 +1720,12 @@ public final class SQLiteStore {
                            usageAfter: usageAfter, cause: result.cause, protectedBytes: result.protectedBytes,
                            protectedFloorBytes: result.protectedFloorBytes,
                            stableProtectedBytes: result.stableProtectedBytes,
-                           oversizedItemIDs: result.oversizedItemIDs, oversizedItemBytes: result.oversizedItemBytes,
-                           wasSkipped: result.wasSkipped)
+                           oversizedItemIDs: result.oversizedItemIDs, oversizedItemBytes: result.oversizedItemBytes)
     }
 
     /// Convenience overload using the limits captured in a previously computed plan.
     public func applyRetentionChange(plan: RetentionPlan, confirmed: Bool, now: Date = Date()) throws -> RetentionChangeResult {
         try applyRetentionChange(to: plan.newLimits, confirmed: confirmed, now: now)
-    }
-
-    // MARK: - Legacy migration state machine
-
-    /// Decide what to do with a legacy prefs row at startup. Never deletes anything before the
-    /// user confirms and never writes prefs while pending (the legacy JSON stays as-is).
-    /// - notLegacy: fresh library / already new format (no legacy marker).
-    /// - migratedDirectly(plan): empty library or nothing to delete under 30 days / 2048 MB;
-    ///   prefs rewritten as active 30/2048 without the old key, other prefs preserved.
-    /// - pendingConfirmation(plan): defaults would delete ≥ 1 item; nothing written or deleted.
-    public func migrateLegacyPreferencesIfNeeded(now: Date = Date()) throws -> LegacyRetentionOutcome {
-        lock.lock(); defer { lock.unlock() }
-        _ = try ensureOpenUnlocked()
-        guard let raw = try rawPreferencesJSONUnlocked() else {
-            pendingRetentionPlan = nil
-            return .notLegacy
-        }
-        let decoded = Self.decodePreferencesStored(raw)
-        guard decoded.isLegacyPayload else {
-            pendingRetentionPlan = nil
-            return .notLegacy
-        }
-        let defaults = RetentionLimits.default
-        let plan = try buildRetentionPlanUnlocked(oldLimits: defaults, newLimits: defaults, now: now, isLegacyMigration: true)
-        var migratedPrefs = decoded
-        migratedPrefs.retentionDays = defaults.retentionDays
-        migratedPrefs.diskQuotaMB = defaults.diskQuotaMB
-        migratedPrefs.retentionSetup = .active
-        migratedPrefs.isLegacyPayload = false
-
-        if plan.totalCount == 0 || !plan.requiresConfirmation {
-            try writePreferencesJSONUnlocked(migratedPrefs)
-            pendingRetentionPlan = nil
-            return .migratedDirectly(plan)
-        }
-        pendingRetentionPlan = plan
-        return .pendingConfirmation(plan)
-    }
-
-    /// Resolve the pending legacy confirmation or enable a deferred setup.
-    /// - `confirm == true`: runs the §5.3 cleanup with the current/default limits, reclaims space,
-    ///   writes prefs as `active` (without the old key), returns the cleanup result.
-    /// - `confirm == false`: deletes nothing. If still legacy-undecided, rewrites prefs as
-    ///   `retentionSetup = deferred` (30/2048, old key removed, other prefs preserved). If already
-    ///   deferred, leaves everything unchanged. Returns a skipped result.
-    public func resolvePendingRetention(confirm: Bool, now: Date = Date()) throws -> RetentionRunResult {
-        lock.lock(); defer { lock.unlock() }
-        _ = try ensureOpenUnlocked()
-        let raw = try rawPreferencesJSONUnlocked()
-        let stored = raw.map { Self.decodePreferencesStored($0) } ?? Preferences()
-        let isLegacyUndecided = stored.isLegacyPayload
-        let isDeferred = !isLegacyUndecided && stored.retentionSetup == .deferred
-        guard isLegacyUndecided || isDeferred else {
-            let usage = (try? measureDiskUsageUnlocked().totalBytes) ?? 0
-            let limits = stored.limits
-            let result = RetentionRunResult(trigger: .migration, retentionDays: limits.retentionDays,
-                                            quotaBytes: limits.diskQuotaBytes, deletedExpired: [], deletedForSpace: [],
-                                            deletedAttachments: [], usageBefore: usage, usageAfter: usage, cause: nil,
-                                            protectedBytes: 0, protectedFloorBytes: 0, stableProtectedBytes: 0,
-                                            oversizedItemIDs: [], oversizedItemBytes: 0, wasSkipped: true)
-            Self.logRetentionCheck(result)
-            return result
-        }
-        let limits = isLegacyUndecided ? RetentionLimits.default : stored.limits
-        if !confirm {
-            if isLegacyUndecided {
-                var deferredPrefs = stored
-                deferredPrefs.retentionDays = Preferences.defaultRetentionDays
-                deferredPrefs.diskQuotaMB = Preferences.defaultDiskQuotaMB
-                deferredPrefs.retentionSetup = .deferred
-                deferredPrefs.isLegacyPayload = false
-                try writePreferencesJSONUnlocked(deferredPrefs)
-                pendingRetentionPlan = nil
-            }
-            let usage = (try? measureDiskUsageUnlocked().totalBytes) ?? 0
-            let result = RetentionRunResult(trigger: .migration, retentionDays: limits.retentionDays,
-                                            quotaBytes: limits.diskQuotaBytes, deletedExpired: [], deletedForSpace: [],
-                                            deletedAttachments: [], usageBefore: usage, usageAfter: usage, cause: nil,
-                                            protectedBytes: 0, protectedFloorBytes: 0, stableProtectedBytes: 0,
-                                            oversizedItemIDs: [], oversizedItemBytes: 0, wasSkipped: true)
-            Self.logRetentionCheck(result)
-            return result
-        }
-        let result = try performRetentionUnlocked(now: now, trigger: .migration, keepItemID: nil, limits: limits)
-        var prefs = try loadPreferencesUnlocked()
-        prefs.retentionDays = limits.retentionDays
-        prefs.diskQuotaMB = limits.diskQuotaMB
-        prefs.retentionSetup = .active
-        prefs.isLegacyPayload = false
-        try writePreferencesJSONUnlocked(prefs)
-        pendingRetentionPlan = nil
-        _ = checkpointTruncateUnlocked()
-        let finalUsage = (try? measureDiskUsageUnlocked().totalBytes) ?? result.usageAfter
-        let finalResult = replacingUsageAfter(result, usageAfter: finalUsage)
-        Self.logRetentionCheck(finalResult)
-        return finalResult
-    }
-
-    /// Current effective setup state as seen by the app: legacy-undecided rows surface as
-    /// `.pendingConfirmation` in memory (never persisted); new-format rows return their stored value.
-    public func retentionSetupState() throws -> RetentionSetup {
-        lock.lock(); defer { lock.unlock() }
-        _ = try ensureOpenUnlocked()
-        return try loadPreferencesUnlocked().retentionSetup
     }
 
     // MARK: Preferences
@@ -1888,27 +1745,15 @@ public final class SQLiteStore {
 
     private static func decodePreferencesStored(_ json: String) -> Preferences {
         guard let data = json.data(using: .utf8),
-              var decoded = try? JSONDecoder().decode(Preferences.self, from: data) else {
+              let decoded = try? JSONDecoder().decode(Preferences.self, from: data) else {
             return Preferences()
-        }
-        // `pendingConfirmation` is an in-memory state only; never leave a
-        // persisted value stuck in pending.
-        if !decoded.isLegacyPayload && decoded.retentionSetup == .pendingConfirmation {
-            decoded.retentionSetup = .active
         }
         return decoded
     }
 
     private func loadPreferencesUnlocked() throws -> Preferences {
         guard let raw = try rawPreferencesJSONUnlocked() else { return Preferences() }
-        let decoded = Self.decodePreferencesStored(raw)
-        if decoded.isLegacyPayload {
-            // Undecided legacy row: in-memory defaults 30/2048 + pending marker, never persisted.
-            var prefs = decoded
-            prefs.retentionSetup = .pendingConfirmation
-            return prefs
-        }
-        return decoded
+        return Self.decodePreferencesStored(raw)
     }
 
     public func savePreferences(_ prefs: Preferences) throws {
@@ -1924,48 +1769,15 @@ public final class SQLiteStore {
         guard Preferences.isValidDiskQuotaMB(prefs.diskQuotaMB) else {
             throw StoreError.invalidDiskQuotaMB(prefs.diskQuotaMB)
         }
-        // While a legacy row is undecided, internal preference updates (e.g. clearing
-        // selectedItemID) must not turn it into a migrated row or drop the old key.
-        if prefs.isLegacyPayload, let raw = try rawPreferencesJSONUnlocked(),
-           let patched = Self.patchLegacyJSON(raw, with: prefs) {
-            try writeRawPreferencesJSONUnlocked(patched)
-            return
-        }
         try writePreferencesJSONUnlocked(prefs)
     }
 
-    private func writeRawPreferencesJSONUnlocked(_ json: String) throws {
+    private func writePreferencesJSONUnlocked(_ prefs: Preferences) throws {
+        let json = String(decoding: try JSONEncoder().encode(prefs), as: UTF8.self)
         let handle = try ensureOpenUnlocked()
         let stmt = try SQLiteStatement(db: handle, sql: "INSERT INTO prefs(key, value) VALUES('preferences', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         stmt.bindText(1, json)
         _ = try stmt.step(db: handle)
-    }
-
-    /// Encode and persist preferences in the new format: the removed old key is never written.
-    private func writePreferencesJSONUnlocked(_ prefs: Preferences) throws {
-        var out = prefs
-        out.isLegacyPayload = false
-        if out.retentionSetup == .pendingConfirmation { out.retentionSetup = .active }
-        let data = try JSONEncoder().encode(out)
-        try writeRawPreferencesJSONUnlocked(String(decoding: data, as: UTF8.self))
-    }
-
-    /// Patch a legacy JSON object in place, preserving the removed key and never adding the new
-    /// retention keys, so the row stays recognizably legacy until migration is resolved.
-    private static func patchLegacyJSON(_ raw: String, with prefs: Preferences) -> String? {
-        guard let rawData = raw.data(using: .utf8),
-              var obj = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any] else { return nil }
-        var copy = prefs
-        copy.isLegacyPayload = false
-        guard let encoded = try? JSONEncoder().encode(copy),
-              let newObj = (try? JSONSerialization.jsonObject(with: encoded)) as? [String: Any] else { return nil }
-        let retentionKeys: Set<String> = ["retentionDays", "diskQuotaMB", "retentionSetup"]
-        for (key, value) in newObj where !retentionKeys.contains(key) && key != Preferences.legacyCountLimitKey {
-            obj[key] = value
-        }
-        guard JSONSerialization.isValidJSONObject(obj),
-              let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return nil }
-        return String(decoding: data, as: UTF8.self)
     }
 
     @discardableResult

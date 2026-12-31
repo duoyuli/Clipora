@@ -159,8 +159,7 @@ final class ShelfWindowController {
             app.cancelPendingPaste()
             pasteTarget = PasteTarget(app.services.automation.frontmostExternalApplication())
         }
-        // Clean up before rendering, and on the first open while a legacy
-        // migration is pending, ask before anything is deleted.
+        // Clean up before rendering.
         app.handleUIOpenRetention()
         let screen = ScreenFinder.currentScreen(services: app.services)
         let frame = screen?.frame ?? NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -192,7 +191,6 @@ final class ShelfWindowController {
         if !wasShown {
             app.onShelfVisibilityChanged()
         }
-        app.presentPendingMigrationIfNeeded()
     }
 
     func hide(reactivate: Bool = true) {

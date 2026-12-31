@@ -35,7 +35,6 @@ TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/clipora-uicheck.XXXXXX")"
 SEED_DATA="$TMP_ROOT/seed-data"
 EMPTY_DATA="$TMP_ROOT/empty-data"
 HTML_DATA="$TMP_ROOT/html-data"
-LEGACY_DATA="$TMP_ROOT/legacy-data"
 OVERLIMIT_DATA="$TMP_ROOT/overlimit-data"
 HELPER="$TMP_ROOT/pbhelper"
 PB="local.clipora.ui.$(date +%s).$$"
@@ -69,8 +68,6 @@ if [ -n "$(pgrep -x UIRunner 2>/dev/null || true)" ]; then
 fi
 
 mkdir -p "$EVIDENCE_DIR"
-# The old item-count dialog evidence no longer applies to the retention-rule UI (v1.1).
-rm -f "$EVIDENCE_DIR/dialog-capacity.png"
 
 cp "$ROOT/bin/pbhelper" "$HELPER"
 
@@ -145,13 +142,6 @@ fi
 pass "HTML rich-text UI harness exited 0"
 
 echo ""
-echo "==> Running legacy migration UI harness (fresh legacy fixture in $LEGACY_DATA)"
-if ! run_harness legacy "$LEGACY_DATA" "$TMP_ROOT/harness-legacy.log"; then
-    fail "legacy migration UI harness exited non-zero"
-fi
-pass "legacy migration UI harness exited 0"
-
-echo ""
 echo "==> Running over-limit Toast / uiOpen / periodic UI harness (fresh data dir $OVERLIMIT_DATA)"
 if ! run_harness overlimit "$OVERLIMIT_DATA" "$TMP_ROOT/harness-overlimit.log"; then
     fail "over-limit UI harness exited non-zero"
@@ -165,16 +155,15 @@ REQUIRED_PNGS=(
     shelf-five-kinds.png shelf-search.png shelf-no-result.png shelf-board.png
     shelf-empty-board.png shelf-conflict.png shelf-empty.png
     prefs-general.png prefs-general-conflict.png prefs-privacy.png prefs-privacy-picker.png
-    prefs-retention.png prefs-retention-custom.png prefs-retention-deferred.png prefs-retention-deferred-empty.png
+    prefs-retention.png prefs-retention-custom.png
     prefs-retention-warning.png
     quicklook-text.png quicklook-link.png quicklook-image.png quicklook-richText.png quicklook-file.png
     dialog-pinboard.png dialog-rename.png dialog-confirm-delete-board.png
     dialog-retention-lower-days.png dialog-retention-lower-quota.png
-    dialog-retention-migration.png dialog-retention-migration-deferred.png
     dialog-clear-history.png dialog-about.png
     toast-undo.png toast-copy-fallback.png
     toast-retention-overlimit-pinned.png toast-retention-overlimit-oversized.png
-    toast-retention-overlimit-generic.png toast-retention-migration.png
+    toast-retention-overlimit-generic.png
     shelf-html-richtext.png quicklook-html-richtext.png
 )
 for png in "${REQUIRED_PNGS[@]}"; do

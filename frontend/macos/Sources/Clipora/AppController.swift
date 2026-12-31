@@ -134,8 +134,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
             NSLog("Clipora: recovered corrupted database: %@ (backup %@)", recovery.reason, recovery.backupDirectory.path)
         }
 
-        // Legacy migration decision + startup retention check + 60 s periodic timer.
-        // Startup never shows a migration dialog; pending/deferred states are not auto-cleaned.
+        // Startup retention check + 60 s periodic timer.
         startRetentionLifecycle()
 
         // Reconcile launch-at-login preference with the real system status (read-only here).
@@ -685,7 +684,6 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         handleUIOpenRetention()
         if shelfController.isShown { shelfController.hide(reactivate: false) }
         preferencesController.show(tab: tab)
-        presentPendingMigrationIfNeeded()
     }
 
     func forceOpenPreferences(tab: PrefsTab) {
@@ -695,36 +693,13 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         handleUIOpenRetention()
         if shelfController.isShown { shelfController.hide(reactivate: false) }
         preferencesController.show(tab: tab)
-        presentPendingMigrationIfNeeded()
     }
 
     // MARK: - Retention lifecycle
 
-    /// Startup: decide legacy migration, run the startup retention check and register the
+    /// Startup: run the startup retention check and register the
     /// 60 s periodic timer. Called from `applicationDidFinishLaunching` (and the offscreen harness).
     func startRetentionLifecycle() {
-        let now = Date()
-        do {
-            let outcome = try store.migrateLegacyPreferencesIfNeeded(now: now)
-            reloadPreferencesFromStore()
-            switch outcome {
-            case .notLegacy:
-                break
-            case .migratedDirectly(let plan):
-                NSLog("Clipora: legacy preferences migrated directly (total=%d wouldDelete=%d)",
-                      plan.totalCount, plan.itemsToDelete.count)
-            case .pendingConfirmation(let plan):
-                NSLog("Clipora: legacy preferences pending confirmation (total=%d wouldDelete=%d)",
-                      plan.totalCount, plan.itemsToDelete.count)
-            case .deferred(let plan):
-                NSLog("Clipora: legacy preferences deferred (total=%d wouldDelete=%d)",
-                      plan.totalCount, plan.itemsToDelete.count)
-            }
-        } catch {
-            NSLog("Clipora: legacy preference migration failed: %@", "\(error)")
-            reloadPreferencesFromStore()
-        }
-        // Active rules clean up on startup; pending/deferred are skipped inside the store.
         do {
             let result = try store.enforceRetention(now: Date(), trigger: .startup)
             handleRetentionResult(result)
@@ -761,7 +736,6 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
     func runPeriodicRetention() {
         do {
             let result = try store.enforceRetention(now: Date(), trigger: .periodic)
-            guard !result.wasSkipped else { return }
             if result.didDelete {
                 reloadPreferencesFromStore()
                 refreshAfterRetentionChange()
@@ -774,11 +748,9 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
     }
 
     /// Clean up before showing the shelf / preferences.
-    /// Pending/deferred states are skipped by the store; active rules run before the UI renders.
     func handleUIOpenRetention() {
         do {
             let result = try store.enforceRetention(now: Date(), trigger: .uiOpen)
-            guard !result.wasSkipped else { return }
             if result.didDelete {
                 reloadPreferencesFromStore()
                 refreshAfterRetentionChange()
@@ -790,7 +762,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         }
     }
 
-    /// Re-arm over-limit Toast suppression (after a settings change or migration resolution).
+    /// Re-arm over-limit Toast suppression (after a settings change).
     func resetOverLimitNotification() {
         lastNotifiedOverLimitKey = nil
     }
@@ -806,7 +778,6 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
     /// Applies immediate Toast handling for an automatic/background retention result:
     /// only a newly-entered over-limit state notifies (once); normal cleanup is silent.
     func handleRetentionResult(_ result: RetentionRunResult) {
-        guard !result.wasSkipped else { return }
         if result.isOverQuota, let key = result.overLimitKey {
             guard lastNotifiedOverLimitKey != key else { return }
             lastNotifiedOverLimitKey = key
@@ -838,7 +809,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         toast.show(L("清理历史记录失败", "Could not clean up history"), detail: error.localizedDescription, duration: 5.0)
     }
 
-    /// Returns the Toast pieces for a successful settings/migration action, appending the
+    /// Returns the Toast pieces for a successful settings action, appending the
     /// over-limit warning (and marking the over-limit state notified) when usage is still > quota.
     private func successToast(_ main: String, detail: String?, result: RetentionRunResult, duration: TimeInterval) -> (String, String?, TimeInterval) {
         guard result.isOverQuota, let key = result.overLimitKey else {
@@ -862,84 +833,6 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, CliporaRuntim
         let main = L("已更新保留规则：保留 \(limits.retentionDays) 天，磁盘上限 \(Preferences.formatQuota(limits.diskQuotaMB))", "History settings updated to \(limits.retentionDays) days and \(Preferences.formatQuota(limits.diskQuotaMB))")
         let pieces = successToast(main, detail: nil, result: result, duration: 3.2)
         toast.show(pieces.0, detail: pieces.1, duration: pieces.2)
-    }
-
-    func showMigrationEnabledToast(_ result: RetentionRunResult) {
-        let main = L("已启用新的保留规则：删除了 \(result.deletedCount) 条未钉起记录，释放 \(Preferences.formatBytes(result.freedBytes))", "New limits applied. Removed \(result.deletedCount) unpinned items and freed \(Preferences.formatBytes(result.freedBytes))")
-        let pieces = successToast(main, detail: nil, result: result, duration: 3.8)
-        toast.show(pieces.0, detail: pieces.1, duration: pieces.2)
-    }
-
-    func showDeferredEnabledToast(_ result: RetentionRunResult) {
-        let main = L("已启用新的保留规则", "New history limits enabled")
-        let pieces = successToast(main, detail: nil, result: result, duration: 3.2)
-        toast.show(pieces.0, detail: pieces.1, duration: pieces.2)
-    }
-
-    static func migrationConfirmationMessage(for plan: RetentionPlan) -> String {
-        L("旧版的条数上限已取消，新的默认规则是保留 30 天、磁盘上限 2 GB。\n按新规则将删除 \(plan.itemsToDelete.count) 条未钉起的旧记录，保留 \(plan.keptCount) 条（其中 \(plan.pinnedCount) 条钉起），预计释放 \(Preferences.formatBytes(plan.estimatedFreedBytes))。\n取消不会删除任何记录，新规则暂不启用；之后可在 偏好设置 › 历史记录 中预览并启用。", "The item limit has been replaced by defaults of 30 days and 2 GB.\nThis will delete \(plan.itemsToDelete.count) unpinned items and keep \(plan.keptCount) (including \(plan.pinnedCount) pinned), freeing about \(Preferences.formatBytes(plan.estimatedFreedBytes)).\nChoose Later to keep all items and leave cleanup disabled. Review these limits in Settings → History.")
-    }
-
-    /// First time the shelf or preferences opens in the pending legacy state, show the §7.3
-    /// migration confirmation dialog. Never auto-shown at startup; deferred never re-prompts.
-    func presentPendingMigrationIfNeeded() {
-        guard !dialogController.isOpen else { return }
-        let state = (try? store.retentionSetupState()) ?? _preferences.retentionSetup
-        guard state == .pendingConfirmation else { return }
-        do {
-            switch try store.migrateLegacyPreferencesIfNeeded(now: Date()) {
-            case .pendingConfirmation(let plan):
-                reloadPreferencesFromStore()
-                presentMigrationConfirmation(plan: plan)
-            case .migratedDirectly:
-                // History changed while pending so the defaults would delete nothing: finish directly.
-                reloadPreferencesFromStore()
-                refreshAfterRetentionChange()
-            case .deferred:
-                reloadPreferencesFromStore()
-                refreshAfterRetentionChange()
-            case .notLegacy:
-                reloadPreferencesFromStore()
-            }
-        } catch {
-            showRetentionFailureToast(error)
-        }
-    }
-
-    private func presentMigrationConfirmation(plan: RetentionPlan) {
-        dialogController.presentConfirm(
-            title: L("启用新的保留规则并清理旧历史？", "Enable new limits and clean up history?"),
-            message: Self.migrationConfirmationMessage(for: plan),
-            confirmLabel: L("清理并启用", "Clean Up and Enable"),
-            cancelLabel: L("暂不清理", "Later"),
-            danger: true,
-            onConfirm: { [weak self] in self?.confirmPendingMigration() },
-            onCancel: { [weak self] in self?.declinePendingMigration() }
-        )
-    }
-
-    private func confirmPendingMigration() {
-        do {
-            let result = try store.resolvePendingRetention(confirm: true, now: Date())
-            reloadPreferencesFromStore()
-            resetOverLimitNotification()
-            refreshAfterRetentionChange()
-            showMigrationEnabledToast(result)
-        } catch {
-            showRetentionFailureToast(error)
-            reloadPreferencesFromStore()
-            refreshAfterRetentionChange()
-        }
-    }
-
-    private func declinePendingMigration() {
-        do {
-            _ = try store.resolvePendingRetention(confirm: false, now: Date())
-            reloadPreferencesFromStore()
-            refreshAfterRetentionChange()
-        } catch {
-            showRetentionFailureToast(error)
-        }
     }
 
     // MARK: - Paste / copy

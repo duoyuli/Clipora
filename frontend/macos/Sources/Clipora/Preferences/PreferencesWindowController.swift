@@ -66,12 +66,9 @@ private final class ClickableRowView: NSView {
 struct RetentionPanelModel {
     let retentionDays: Int
     let diskQuotaMB: Int
-    let setup: RetentionSetup
     let usageBytes: Int64
     let totalCount: Int
     let pinnedCount: Int
-    let deferredRequiresConfirmation: Bool
-    let deferredDeleteCount: Int
 }
 
 /// History limits and usage. Uncommon values are entered through 自定义.
@@ -87,15 +84,11 @@ final class RetentionPanelView: NSStackView {
     let quotaCustomField = NSTextField(frame: .zero)
     private let usage: UsageSummary
     let clearButton = PillButton(title: L("清除历史…", "Clear History…"), style: .danger)
-    let deferredRow: SettingsRow
-    let deferredButton = PillButton(title: L("启用", "Enable"), style: .primary)
-    private let deferredCard: SettingsCard
 
     var onDaysPresetSelected: ((Int?) -> Void)?
     var onDaysCustomApply: ((String) -> Void)?
     var onQuotaPresetSelected: ((Int?) -> Void)?
     var onQuotaCustomApply: ((String) -> Void)?
-    var onEnableDeferred: (() -> Void)?
     var onLayoutChanged: (() -> Void)?
 
     init() {
@@ -113,8 +106,6 @@ final class RetentionPanelView: NSStackView {
         quotaCustomRow = SettingsRow(title: L("自定义上限", "Custom limit"),
                                      control: Self.customInput(quotaCustomField, placeholder: "1–102400", unit: "MB", button: quotaApply))
         usage = UsageSummary(title: L("已用空间", "Storage used"), control: clearButton)
-        deferredRow = SettingsRow(title: L("新的保留规则尚未启用", "New limits are not active yet"), control: deferredButton)
-        deferredCard = SettingsCard([deferredRow])
         super.init(frame: .zero)
 
         orientation = .vertical
@@ -129,7 +120,7 @@ final class RetentionPanelView: NSStackView {
             SettingsRow(title: quotaTitle, control: quotaPicker), quotaCustomRow
         ])
         let footnote = SettingsPage.footnote(L("超出后从最旧的内容开始清理，钉起的内容始终保留。", "The oldest items are removed first. Pinned items are always kept."))
-        for view in [deferredCard, SettingsCard([usage]), limits, footnote] {
+        for view in [SettingsCard([usage]), limits, footnote] {
             addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
@@ -137,14 +128,12 @@ final class RetentionPanelView: NSStackView {
 
         for (control, selector) in [(daysPicker, #selector(daysChanged)), (quotaPicker, #selector(quotaChanged)),
                                     (daysCustomField, #selector(daysApplyTapped)), (daysApply, #selector(daysApplyTapped)),
-                                    (quotaCustomField, #selector(quotaApplyTapped)), (quotaApply, #selector(quotaApplyTapped)),
-                                    (deferredButton, #selector(deferredTapped))] as [(NSControl, Selector)] {
+                                    (quotaCustomField, #selector(quotaApplyTapped)), (quotaApply, #selector(quotaApplyTapped))] as [(NSControl, Selector)] {
             control.target = self
             control.action = selector
         }
         daysCustomRow.isHidden = true
         quotaCustomRow.isHidden = true
-        deferredCard.isHidden = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -179,16 +168,6 @@ final class RetentionPanelView: NSStackView {
                 ? L("已超出上限，请调高上限或手动删除内容", "Over limit. Raise it or delete some items.")
                 : L("共 \(model.totalCount) 条，钉起 \(model.pinnedCount) 条", "\(model.totalCount) items, \(model.pinnedCount) pinned"),
             over: over)
-
-        deferredCard.isHidden = model.setup != .deferred
-        if model.deferredRequiresConfirmation {
-            deferredRow.setNote(L("启用后会清理 \(model.deferredDeleteCount) 条旧记录", "Enabling removes \(model.deferredDeleteCount) old items"), color: Palette.warnOrange)
-            deferredButton.title = L("预览并启用…", "Review…")
-        } else {
-            deferredRow.setNote("")
-            deferredButton.title = L("启用", "Enable")
-        }
-
     }
 
     private func sync(_ picker: SegmentedPicker, _ row: SettingsRow, _ field: NSTextField, value: Int, presets: [Int]) {
@@ -247,8 +226,6 @@ final class RetentionPanelView: NSStackView {
         let text = quotaCustomField.stringValue
         onQuotaCustomApply?(text)
     }
-
-    @objc private func deferredTapped() { onEnableDeferred?() }
 }
 
 // MARK: - Shortcut conflict banner
@@ -618,7 +595,6 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         panel.onQuotaPresetSelected = { [weak self] in if let mb = $0 { self?.applyDiskQuotaMB(mb) } }
         panel.onDaysCustomApply = { [weak self] in self?.applyCustomRetentionDays($0) }
         panel.onQuotaCustomApply = { [weak self] in self?.applyCustomDiskQuotaMB($0) }
-        panel.onEnableDeferred = { [weak self] in self?.enableDeferredRetention() }
         panel.onLayoutChanged = { [weak self] in self?.finalizePageLayout() }
         panel.clearButton.target = self
         panel.clearButton.action = #selector(clearHistoryTapped(_:))
@@ -732,19 +708,12 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
     private func refreshHistory() {
         guard let app, let panel = retentionPanel else { return }
         let prefs = app.preferences
-        var deferredPlan: RetentionPlan?
-        if prefs.retentionSetup == .deferred {
-            deferredPlan = try? app.store.planRetentionChange(to: prefs.limits, now: Date())
-        }
         panel.configure(RetentionPanelModel(
             retentionDays: prefs.retentionDays,
             diskQuotaMB: prefs.diskQuotaMB,
-            setup: prefs.retentionSetup,
             usageBytes: (try? app.store.diskUsage().totalBytes) ?? 0,
             totalCount: (try? app.store.itemCount()) ?? 0,
-            pinnedCount: (try? app.store.pinnedCount()) ?? 0,
-            deferredRequiresConfirmation: deferredPlan?.requiresConfirmation ?? false,
-            deferredDeleteCount: deferredPlan?.itemsToDelete.count ?? 0
+            pinnedCount: (try? app.store.pinnedCount()) ?? 0
         ))
     }
 
@@ -1127,61 +1096,6 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
             app.showSettingsAppliedToast(result, limits: limits)
         } else {
             app.showSettingsUpdatedToast(result, limits: limits)
-        }
-    }
-
-    /// Deferred banner action (§6.3): re-preview against the current history; confirm deletes and
-    /// activates, cancel stays deferred, no deletion activates directly.
-    func enableDeferredRetention() {
-        guard let app else { return }
-        let limits = app.preferences.limits
-        do {
-            let plan = try app.store.planRetentionChange(to: limits, now: Date())
-            if plan.requiresConfirmation {
-                app.dialogController.presentConfirm(
-                    title: L("启用新的保留规则并清理旧历史？", "Enable new limits and clean up history?"),
-                    message: CliporaAppController.migrationConfirmationMessage(for: plan),
-                    confirmLabel: L("清理并启用", "Clean Up and Enable"),
-                    cancelLabel: L("暂不清理", "Later"),
-                    danger: true,
-                    onConfirm: { [weak self, weak app] in
-                        guard let self, let app else { return }
-                        do {
-                            let result = try app.store.resolvePendingRetention(confirm: true, now: Date())
-                            app.reloadPreferencesFromStore()
-                            app.resetOverLimitNotification()
-                            app.refreshShelfData()
-                            self.refreshAll()
-                            self.finalizePageLayout()
-                            app.showMigrationEnabledToast(result)
-                        } catch {
-                            app.showRetentionFailureToast(error)
-                            self.refreshAll()
-                            self.finalizePageLayout()
-                        }
-                    },
-                    onCancel: { [weak self, weak app] in
-                        guard let self, let app else { return }
-                        _ = try? app.store.resolvePendingRetention(confirm: false, now: Date())
-                        app.reloadPreferencesFromStore()
-                        app.refreshShelfData()
-                        self.refreshAll()
-                        self.finalizePageLayout()
-                    }
-                )
-            } else {
-                let result = try app.store.resolvePendingRetention(confirm: true, now: Date())
-                app.reloadPreferencesFromStore()
-                app.resetOverLimitNotification()
-                app.refreshShelfData()
-                refreshAll()
-                finalizePageLayout()
-                app.showDeferredEnabledToast(result)
-            }
-        } catch {
-            app.showRetentionFailureToast(error)
-            refreshAll()
-            finalizePageLayout()
         }
     }
 

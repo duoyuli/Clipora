@@ -2,8 +2,8 @@
 //  DialogController.swift
 //  Clipora
 //
-//  Centered overlay dialogs: confirmation (delete board / change retention rules / migrate
-//  legacy settings / clear history), pinboard create/rename (name validation + 6-color palette)
+//  Centered overlay dialogs: confirmation (delete board / change retention rules /
+//  clear history), pinboard create/rename (name validation + 6-color palette)
 //  and about.
 //
 

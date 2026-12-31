@@ -44,7 +44,7 @@ def main():
         save_prefs(cur, prefs)
     elif cmd == "age-fixture":
         prefs = load_prefs(cur)
-        prefs.update(retentionDays=int(args[0]), diskQuotaMB=2048, retentionSetup="active")
+        prefs.update(retentionDays=int(args[0]), diskQuotaMB=2048)
         cur.execute("UPDATE items SET created_at = created_at - 3*86400")
         save_prefs(cur, prefs)
     elif cmd == "exclude-add":

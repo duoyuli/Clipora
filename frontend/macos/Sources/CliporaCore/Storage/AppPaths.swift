@@ -2,7 +2,7 @@
 //  AppPaths.swift
 //  CliporaCore
 //
-//  Data directory resolution for Clipora. Never touches legacy Paste paths/domains.
+//  Data directory resolution for Clipora. Never touches Paste's paths/domains.
 //
 //  Resolution precedence:
 //    1. --data-dir <path> / --data-dir=<path> command-line argument
@@ -23,19 +23,9 @@ public struct AppPaths: Equatable, Sendable {
     }
 
     public static func defaultDataDir() -> URL {
-        defaultDataDir(in: FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support", isDirectory: true))
-    }
-
-    // Reuse an existing library in place. Never copy a live SQLite database or its WAL.
-    static func defaultDataDir(in support: URL) -> URL {
-        let current = support.appendingPathComponent(AppIdentity.dataDirectoryName, isDirectory: true)
-        let previous = support.appendingPathComponent("PasteNative", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: current.path),
-           FileManager.default.fileExists(atPath: AppPaths(dataDir: previous).databaseURL.path) {
-            return previous
-        }
-        return current
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+            .appendingPathComponent(AppIdentity.dataDirectoryName, isDirectory: true)
     }
 
     /// SQLite database file: `<dataDir>/paste.sqlite` (plus its `-wal` / `-shm` companions).
