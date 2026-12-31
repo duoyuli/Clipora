@@ -146,8 +146,16 @@ struct InterfaceTests {
         #expect(box.hasMarkedText && editor.string == "zi" && shelf.query.isEmpty)
         try await compose("")
         #expect(editor.string.isEmpty && box.isExpanded && box.textField.placeholderAttributedString != prompt)
-        box.collapse()
+        box.releaseCursor()
         #expect(!box.isExpanded)
+
+        // With the cursor on the cards the field takes the focus again after a click; only typing brings it back.
+        box.setText("zi")
+        box.focus()
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(!box.hasCursor && box.isExpanded && editor.insertionPointColor == .clear)
+        try await compose("a")
+        #expect(box.hasCursor && editor.insertionPointColor != .clear)
     }
 
     @Test func searchBoxOpensForTypingAndClosesAgain() throws {
@@ -189,7 +197,7 @@ struct InterfaceTests {
             #expect(box.frame.maxX == closed.maxX && box.frame.minX >= 20)
             shelf.layoutSubtreeIfNeeded()
             #expect(try tabStart() == start)
-            box.collapse()
+            box.releaseCursor()
             #expect(box.frame == closed)
         }
 
@@ -221,20 +229,38 @@ struct InterfaceTests {
         box.onQueryChange?("alpha")
         let cards = shelf.visibleItems.map(\.id)
         #expect(cards.count >= 2 && shelf.selectedID == cards[0])
-        editor.selectedRange = NSRange(location: 5, length: 0)
-        #expect(try press(124) && shelf.selectedID == cards[1])
-        #expect(try press(123) && shelf.selectedID == cards[0])
-        #expect(try !press(123))
+        box.takeCursor()
         for range in [NSRange(location: 0, length: 0), NSRange(location: 2, length: 0), NSRange(location: 0, length: 5)] {
             editor.selectedRange = range
             #expect(try !press(123) && !press(124) && shelf.selectedID == cards[0])
         }
-        box.onQueryChange?("no such text")
         editor.selectedRange = NSRange(location: 5, length: 0)
-        #expect(try !press(123))
-        shelf.clearQueryAndFocus()
-        #expect(try press(124) && shelf.selectedID != shelf.visibleItems.first?.id)
-        box.collapse()
+        #expect(try !press(123) && !press(49) && !press(51) && box.hasCursor)
+        #expect(try press(124) && shelf.selectedID == cards[1] && !box.hasCursor)
+        #expect(try press(123) && shelf.selectedID == cards[0] && !box.hasCursor)
+        #expect(try press(123) && box.hasCursor)
+
+        // On the cards, Space and ⌫ mean the card even though there is search text.
+        #expect(try press(125) && !box.hasCursor && box.isExpanded && shelf.selectedID == cards[0])
+        #expect(try press(49) && !box.hasCursor)
+        #expect(try press(51) && shelf.visibleItems.count == cards.count - 1 && shelf.query == "alpha")
+        app.performUndo()
+        #expect(try press(126) && box.hasCursor)
+
+        // A click on a card does the same, and typing leads back to the text.
+        let card = try #require(shelf.railView.cardView(for: cards[1]))
+        shelf.cardMouseDown(card, event: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        #expect(!box.hasCursor && box.isExpanded && shelf.selectedID == cards[1])
+        type("alph")
+        #expect(box.hasCursor && shelf.visibleItems.count == cards.count)
+        type("")
+        #expect(box.isExpanded)
+
+        // Without results there is nowhere to go.
+        type("no such text")
+        #expect(try press(125) && box.hasCursor)
+        #expect(try press(53) && press(53) && !box.isExpanded)
 
         // Closed, it still names the kind the shelf is filtered by.
         shelf.filter(by: .text)

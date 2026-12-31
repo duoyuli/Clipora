@@ -3,7 +3,7 @@
 //  Clipora
 //
 //  Building blocks of the settings window: switch, segmented picker, key caps,
-//  page header, cards, rows and the usage bar. Blue is left to the one button that matters most,
+//  page header, cards, rows and the usage bar. Full blue is left to the one button that matters most,
 //  and corners are concentric: 10 for cards, 7 for controls, 4 for what sits inside them.
 //
 
@@ -13,7 +13,7 @@ import CliporaCore
 /// One option of a `SegmentedPicker`. A radio button underneath, so keyboard focus and VoiceOver work.
 private final class SegmentButton: NSButton {
     override var intrinsicContentSize: NSSize {
-        NSSize(width: max(34, ceil(label(.labelColor).size().width) + 22), height: 22)
+        NSSize(width: max(34, ceil(label(.labelColor).size().width) + 16), height: 22)
     }
 
     override var focusRingMaskBounds: NSRect { bounds }
@@ -43,18 +43,21 @@ final class SegmentedPicker: NSControl {
 
     var itemTitles: [String] { buttons.map(\.title) }
 
-    /// Gives every segment of these pickers the same width, so stacked rows line up column by column.
+    /// Makes stacked pickers with equally many options line up column by column, each column as wide as it needs.
     static func alignColumns(_ pickers: [SegmentedPicker]) {
-        let width = pickers.flatMap(\.buttons).map(\.intrinsicContentSize.width).max()
+        guard let count = pickers.map(\.buttons.count).min() else { return }
+        let widths = (0..<count).map { column in pickers.map { $0.buttons[column].intrinsicContentSize.width }.max() ?? 0 }
         for picker in pickers {
-            picker.columnWidth = width
+            picker.columnWidths = widths
             picker.invalidateIntrinsicContentSize()
             picker.needsLayout = true
         }
     }
 
-    private var columnWidth: CGFloat?
-    private func width(of button: SegmentButton) -> CGFloat { columnWidth ?? button.intrinsicContentSize.width }
+    private var columnWidths: [CGFloat] = []
+    private func width(of button: SegmentButton) -> CGFloat {
+        columnWidths.indices.contains(button.tag) ? columnWidths[button.tag] : button.intrinsicContentSize.width
+    }
 
     init(titles: [String], label: String, target: AnyObject?, action: Selector?) {
         buttons = titles.map { title in
@@ -116,7 +119,7 @@ final class SegmentedPicker: NSControl {
     }
 }
 
-/// An on/off switch without an accent colour. A check box underneath, so clicks, keyboard focus and
+/// An on/off switch in a muted blue. A check box underneath, so clicks, keyboard focus and
 /// VoiceOver work as usual.
 final class ToggleSwitch: NSButton {
     private let track = CALayer()

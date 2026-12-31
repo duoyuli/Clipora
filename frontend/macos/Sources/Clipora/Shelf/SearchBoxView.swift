@@ -16,9 +16,12 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     var onFilter: (() -> Void)?
     /// `preferredWidth` changed.
     var onResize: (() -> Void)?
-    /// Opened by a click, ⌘F or typing. Emptying it doesn't close it; Esc or a click elsewhere does.
-    private var isOpen = false
-    var isExpanded: Bool { isOpen || !textField.stringValue.isEmpty }
+    /// The cursor is either here or on the cards, and Space, ⌫ and the arrow keys go to that side. The
+    /// text field keeps the keyboard focus even on the cards, so that typing always leads back here.
+    private(set) var hasCursor = false
+    var isExpanded: Bool { hasCursor || !textField.stringValue.isEmpty }
+    /// To tell typing from the text field loading its own text into the editor.
+    private var lastText = ""
     private var isHovering = false { didSet { needsDisplay = true } }
     /// The kind the shelf is filtered by, named on the filter button.
     var kind: ClipKind? { didSet { if kind != oldValue { stateChanged() } } }
@@ -98,16 +101,17 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         return min(room, Self.textStart + prompt + (kind == nil ? 16 : 14 + filterWidth))
     }
 
-    func expand() {
-        guard !isOpen else { return }
-        isOpen = true
+    /// The cursor moves here, which opens the box.
+    func takeCursor() {
+        guard !hasCursor else { return }
+        hasCursor = true
         stateChanged()
     }
 
-    /// Back to the capsule, unless there is still something to search for.
-    func collapse() {
-        guard isOpen else { return }
-        isOpen = false
+    /// The cursor moves to the cards. The box closes unless there is still something to search for.
+    func releaseCursor() {
+        guard hasCursor else { return }
+        hasCursor = false
         stateChanged()
     }
 
@@ -134,8 +138,14 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         return isExpanded ? textField : self
     }
 
+    /// Whether a click there goes to the text and not to one of the buttons.
+    func isText(at point: NSPoint) -> Bool {
+        let target = hitTest(point)
+        return target === textField || target === self
+    }
+
     override func mouseDown(with event: NSEvent) {
-        expand()
+        takeCursor()
         focus()
     }
 
@@ -150,7 +160,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
             let rect = bounds.insetBy(dx: inset, dy: inset)
             return NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
         }
-        let boost: CGFloat = isExpanded ? 0.05 : isHovering ? 0.03 : 0
+        let boost: CGFloat = hasCursor ? 0.05 : isHovering ? 0.03 : 0
         // The body: lighter at the top, and the blurred desktop shows through.
         let body = dark ? [0.15 + boost, 0.07 + boost] : [0.80 + 3 * boost, 0.55 + 5 * boost]
         NSGradient(starting: .white.withAlphaComponent(body[0]), ending: .white.withAlphaComponent(body[1]))?.draw(in: capsule(0.5), angle: 90)
@@ -172,6 +182,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
 
     func setText(_ text: String) {
         textField.stringValue = text
+        lastText = text
         stateChanged()
     }
 
@@ -225,9 +236,9 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         needsLayout = true
     }
 
-    /// The capsule has the focus but doesn't look like a field, so it shows no caret.
+    /// The text field has the focus even while the cursor is on the cards; then it shows no caret.
     private func updateCaret() {
-        (textField.currentEditor() as? NSTextView)?.insertionPointColor = isExpanded ? Palette.textPrimary : .clear
+        (textField.currentEditor() as? NSTextView)?.insertionPointColor = hasCursor ? Palette.textPrimary : .clear
     }
 
     /// The text field reports nothing while an input method is composing, so follow the text itself:
@@ -245,16 +256,19 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
         // Not in the middle of the edit.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let isEmpty = self.textField.stringValue.isEmpty
-            guard self.clearButton.isHidden != isEmpty || !isEmpty && !self.isOpen else { return }
-            if !isEmpty { self.isOpen = true }
-            self.stateChanged()
+            self.textTyped()
         }
     }
 
-    func controlTextDidChange(_ obj: Notification) {
-        if !textField.stringValue.isEmpty { isOpen = true }
+    private func textTyped() {
+        guard textField.stringValue != lastText else { return }
+        lastText = textField.stringValue
+        hasCursor = true
         stateChanged()
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        textTyped()
         // While an input method is composing (marked text), don't filter by the raw pinyin;
         // wait for the committed text so the shelf keeps its cards and only filters on commit.
         if hasMarkedText { return }
@@ -271,6 +285,7 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     }
 
     @objc private func clearTapped(_ sender: Any?) {
+        takeCursor()
         onClear?()
     }
 

@@ -242,9 +242,13 @@ final class ShelfWindowController {
     private func handleLocalMouseDown(_ event: NSEvent) -> NSEvent? {
         guard isShown, let app else { return event }
         if event.window === panel {
-            // A click anywhere else on the shelf leaves the search box.
+            // The cursor follows the click: into the search text, or to the cards from anywhere else.
             let box = shelfView.searchBox
-            if !box.bounds.contains(box.convert(event.locationInWindow, from: nil)) { box.collapse() }
+            if !box.bounds.contains(box.convert(event.locationInWindow, from: nil)) {
+                box.releaseCursor()
+            } else if let point = box.superview?.convert(event.locationInWindow, from: nil), box.isText(at: point) {
+                box.takeCursor()
+            }
             return event
         }
         if app.quickLook.isOpen || app.dialogController.isOpen || app.isMenuTracking { return event }
@@ -293,6 +297,7 @@ final class ShelfWindowController {
         guard let app else { return false }
         let flags = modifierSet(from: event.modifierFlags)
         let code = event.keyCode
+        let box = shelfView.searchBox
 
         // ⌘, opens preferences
         if flags == [.meta], code == 43 {
@@ -302,7 +307,7 @@ final class ShelfWindowController {
 
         // With several cards selected only deleting makes sense; Esc or an arrow key goes back to one card.
         if shelfView.isMultiSelecting {
-            if code == 51 || code == 117, flags.isEmpty {
+            if code == 51 || code == 117, flags.isEmpty, !box.hasCursor {
                 app.deleteItems(shelfView.selectedItems)
                 return true
             }
@@ -310,7 +315,7 @@ final class ShelfWindowController {
                 shelfView.clearMultiSelection()
                 return true
             }
-            if [36, 76].contains(code) && flags.isEmpty || code == 49 && flags.isEmpty && shelfView.queryIsEmpty
+            if [36, 76].contains(code) && flags.isEmpty || code == 49 && flags.isEmpty && !box.hasCursor
                 || [8, 16].contains(code) && flags == [.meta] {
                 return true
             }
@@ -324,13 +329,21 @@ final class ShelfWindowController {
             return true
         }
 
-        // ← and → move through the search text first: → goes on to the cards from its end, and ← comes
-        // back from the first card.
-        if flags.isEmpty, code == 123 || code == 124, !shelfView.isMultiSelecting,
-           let editor = shelfView.searchBox.textField.currentEditor(), !editor.string.isEmpty {
-            let atEnd = editor.selectedRange == NSRange(location: editor.string.utf16.count, length: 0)
-            let onFirstCard = shelfView.selectedID == shelfView.visibleItems.first?.id
-            if !atEnd || code == 123 && onFirstCard { return false }
+        // Between the search text and the cards: ↓, or → from the end of the text, and back with ↑, or
+        // ← from the first card.
+        if flags.isEmpty, code == 125 || code == 126 {
+            if code == 126 { box.takeCursor() } else if !shelfView.visibleItems.isEmpty { box.releaseCursor() }
+            return true
+        }
+        if flags.isEmpty, code == 123 || code == 124, !shelfView.isMultiSelecting {
+            if box.hasCursor {
+                if let editor = box.textField.currentEditor(), !editor.string.isEmpty,
+                   code == 123 || editor.selectedRange != NSRange(location: editor.string.utf16.count, length: 0) { return false }
+                if !shelfView.visibleItems.isEmpty { box.releaseCursor() }
+            } else if code == 123, !shelfView.queryIsEmpty, shelfView.selectedID == shelfView.visibleItems.first?.id {
+                box.takeCursor()
+                return true
+            }
         }
 
         // Arrow selection and ⌘↑ / ⌘↓ first/last
@@ -351,18 +364,17 @@ final class ShelfWindowController {
             return true
         }
 
-        // Space: quick look when query empty, otherwise type a space into the search field
-        if code == 49, flags.isEmpty, shelfView.queryIsEmpty {
+        // Space: Quick Look, unless it is part of the search text.
+        if code == 49, flags.isEmpty, !box.hasCursor || shelfView.queryIsEmpty {
             if let item = shelfView.selectedItem {
                 app.openQuickLook(for: item.id)
             }
             return true
         }
 
-        // Backspace / Fn+Delete: delete selected card when query empty, else edit search
-        if (code == 51 || code == 117), flags.isEmpty, shelfView.queryIsEmpty {
-            // In the open search box it looks like editing text, so it must not reach the cards.
-            if shelfView.searchBox.isExpanded { return true }
+        // Backspace / Fn+Delete: the selected card, or the search text. Once that is empty nothing more happens.
+        if (code == 51 || code == 117), flags.isEmpty, !box.hasCursor || shelfView.queryIsEmpty {
+            if box.hasCursor { return true }
             if let item = shelfView.selectedItem {
                 app.deleteItem(item)
             }
@@ -398,7 +410,7 @@ final class ShelfWindowController {
 
         // ⌘F opens the search box. Typing does too, so this is only for whoever looks for it.
         if code == 3, flags == [.meta] {
-            shelfView.searchBox.expand()
+            box.takeCursor()
             shelfView.focusSearch()
             return true
         }
@@ -407,8 +419,8 @@ final class ShelfWindowController {
         if code == 53, flags.isEmpty {
             if !shelfView.query.isEmpty || shelfView.kindFilter != nil {
                 shelfView.clearQueryAndFocus()
-            } else if shelfView.searchBox.isExpanded {
-                shelfView.searchBox.collapse()
+            } else if box.isExpanded {
+                box.releaseCursor()
             } else {
                 hide(reactivate: true)
             }

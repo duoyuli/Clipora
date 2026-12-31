@@ -255,7 +255,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
         query = ""
         kindFilter = nil
         searchBox.setText("")
-        searchBox.collapse()
+        searchBox.releaseCursor()
         warningDismissed = false
         // Always open on the newest card, not where the shelf was left last time.
         reloadData(persist: true, resetScroll: true, forceFirstSelection: true)
@@ -590,7 +590,7 @@ final class ShelfView: NSView, NSTextFieldDelegate {
     /// Clear search without forcing first selection (used when hiding/showing).
     func setQueryProgrammatically(_ text: String) {
         searchBox.setText(text)
-        searchBox.collapse()
+        searchBox.releaseCursor()
         query = text
     }
 

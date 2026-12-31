@@ -1253,7 +1253,7 @@ sv.applyBoard(Board.systemID)
 sv.selectFirst(persist: false)
 let keyboardDeleteID = sv.selectedID!
 let countBeforeKeyDelete = try app.store.itemCount()
-sv.searchBox.collapse()
+sv.searchBox.releaseCursor()
 check(sc.handleShelfKey(keyEvent(51)), "Backspace handled when query is empty")
 check(try app.store.itemCount() == countBeforeKeyDelete - 1 && app.canUndo, "Backspace deletes selected card and arms undo")
 app.toast.hide()

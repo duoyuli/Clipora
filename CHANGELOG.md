@@ -1,5 +1,23 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.13
+
+### 改进
+
+- 搜索时，按键跟着光标走。点一下搜到的卡片，光标就离开搜索框：空格快速查看，⌫ 删除卡片，← → 切换卡片。接着打字、点搜索框或按 ⌘F，就回到搜索文字。
+- 也可以用键盘切换：按 ↓ 从搜索框到卡片，按 ↑ 回到搜索框。
+- 偏好设置里的选项排得更紧凑。
+
+<details><summary>English</summary>
+
+### Improved
+
+- While searching, keys follow the cursor. Click a card you found and the cursor leaves the search box: Space opens Quick Look, ⌫ deletes the card, and ← → move between cards. Keep typing, click the search box or press ⌘F to go back to the search text.
+- The keyboard works too: ↓ goes from the search box to the cards, and ↑ goes back.
+- The options in Settings are more compact.
+
+</details>
+
 ## 2026.12.31.12
 
 ### 改进
