@@ -5,6 +5,9 @@
 ### 改进
 
 - 从微信等应用复制单张图片时，会保存图片本身，不再存成一个指向临时文件的文件卡片，原应用清理临时文件后也能继续用。如果 macOS 不允许 Clipora 读取那张图片，仍会存成文件。一次复制多张图片和 GIF 也仍按文件保存。
+- 新安装时，历史记录默认保留 90 天、最多占用 5 GB。已经在用的，保持原来的设置。
+- 默认不记录苹果「密码」应用里复制的内容。
+- 偏好设置里，「语言」和「外观」的选项对齐了，版本和「自动更新」合并成一行。
 
 ### 修复
 
@@ -16,6 +19,9 @@
 ### Improved
 
 - Copying a single image from WeChat and similar apps now saves the image itself instead of a file card that points to a temporary file, so it keeps working after the app cleans up. If macOS doesn't let Clipora read the image, it is still saved as a file. Several images copied at once, and GIFs, are also still saved as files.
+- New installs keep 90 days of history and use up to 5 GB by default. If you already use Clipora, your settings stay as they are.
+- Content copied from Apple's Passwords app is ignored by default.
+- In Settings, the Language and Appearance options line up, and the version and Auto-update share one row.
 
 ### Fixed
 

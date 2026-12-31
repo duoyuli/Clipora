@@ -40,11 +40,11 @@ Right-click the card and choose **Paste as Plain Text** to drop the fonts and co
 
 **Your clipboard is never uploaded.** History is stored on this Mac in `~/Library/Application Support/Clipora/`. Clipora has no accounts, cloud sync or usage tracking.
 
-**It only goes online for updates.** Clipora asks GitHub for a new version every hour and downloads updates from there. These requests never include clipboard content. Turning off **Update automatically** stops automatic downloads, but not the check itself. Previewing a link doesn’t open the page.
+**It only goes online for updates.** Clipora asks GitHub for a new version every hour and downloads updates from there. These requests never include clipboard content. Turning off **Auto-update** stops automatic downloads, but not the check itself. Previewing a link doesn’t open the page.
 
-**Passwords are skipped by default.** Clipora ignores copies from common password managers, including 1Password, Bitwarden and Keychain Access, and anything another app marks as confidential. Detection can miss some passwords, so exclude any other apps you don’t want recorded in **Settings → Privacy**.
+**Passwords are skipped by default.** Clipora ignores copies from common password managers, including 1Password, Bitwarden, Apple Passwords and Keychain Access, and anything another app marks as confidential. Detection can miss some passwords, so exclude any other apps you don’t want recorded in **Settings → Privacy**.
 
-**You can delete history at any time.** By default, Clipora keeps 30 days of history and uses up to 2 GB, removing the oldest items first. You can change both limits, delete single items, or clear everything in **Settings → History**. Clearing keeps pinned items, so unpin anything you want removed too.
+**You can delete history at any time.** By default, Clipora keeps 90 days of history and uses up to 5 GB, removing the oldest items first. You can change both limits, delete single items, or clear everything in **Settings → History**. Clearing keeps pinned items, so unpin anything you want removed too.
 
 > [!NOTE]
 > Clipora doesn’t encrypt your history separately, so people or programs with access to your Mac account may be able to read it. We recommend turning on FileVault. If you back up your whole Mac with Time Machine or a similar tool, the backup may include your history.

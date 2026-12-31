@@ -125,12 +125,12 @@ struct RetentionTests {
 
     // MARK: AC-R4: more than 500 small texts are all kept (no item-count limit)
 
-    @Test("AC-R4: 600 small texts are never auto-deleted under default 30 days / 2048 MB; 601st kept")
+    @Test("AC-R4: 600 small texts are never auto-deleted under default 90 days / 5120 MB; 601st kept")
     func r4_moreThan500SmallTextsRetained() throws {
         try withStore("r4-600") { store, _, _ in
             let defaults = try store.loadPreferences()
-            #expect(defaults.retentionDays == 30)
-            #expect(defaults.diskQuotaMB == 2048)
+            #expect(defaults.retentionDays == 90)
+            #expect(defaults.diskQuotaMB == 5120)
 
             let board = try store.createBoard(name: "灵感", colorHex: "#FF6259")
             var pinnedID: String?

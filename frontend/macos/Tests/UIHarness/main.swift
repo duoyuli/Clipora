@@ -1585,6 +1585,8 @@ if let barCheck = findCheckbox(generalRoot, "显示菜单栏图标") {
 } else { check(false, "menu bar checkbox missing") }
 
 // Retention rules panel (RETENTION_SPEC §4.2 / §7.4)
+check(app.preferences.limits == RetentionLimits(retentionDays: 90, diskQuotaMB: 5120), "history keeps 90 days and 5 GB by default")
+app.updatePreferences { $0.retentionDays = 30; $0.diskQuotaMB = 2048 }
 app.preferencesController.show(tab: .history)
 spin(0.35)
 let historyRoot = app.preferencesController.window.contentView!
@@ -1601,8 +1603,8 @@ guard let retentionPanel = app.preferencesController.retentionPanel else {
 }
 checkEq(retentionPanel.daysPicker.itemTitles, ["7 天", "30 天", "90 天", "1 年", "自定义"], "retention day presets")
 checkEq(retentionPanel.quotaPicker.itemTitles, ["1 GB", "2 GB", "5 GB", "10 GB", "自定义"], "disk quota presets")
-check(retentionPanel.daysPicker.indexOfSelectedItem == 1, "days popup selects 30 天 by default")
-check(retentionPanel.quotaPicker.indexOfSelectedItem == 1, "quota popup selects 2 GB by default")
+check(retentionPanel.daysPicker.indexOfSelectedItem == 1, "days popup selects the saved 30 天")
+check(retentionPanel.quotaPicker.indexOfSelectedItem == 1, "quota popup selects the saved 2 GB")
 check(retentionPanel.daysCustomRow.isHidden && retentionPanel.quotaCustomRow.isHidden, "custom input rows hidden for preset defaults")
 check(retentionPanel.daysCustomField.placeholderString == "1–3650", "custom days placeholder 1–3650")
 check(retentionPanel.quotaCustomField.placeholderString == "1–102400", "custom quota placeholder 1–102400")
@@ -1887,6 +1889,7 @@ let privacyRoot = app.preferencesController.window.contentView!
 var privacyTexts = allStrings(in: privacyRoot)
 check(privacyTexts.contains(where: { $0.contains("1Password") }) == ExcludedApp.defaultExcludedApps.contains { $0.name == "1Password" }, "1Password is seeded only if installed")
 check(privacyTexts.contains(where: { $0.contains("钥匙串访问") }), "privacy page lists default excluded app 钥匙串访问")
+check(privacyTexts.contains("密码"), "privacy page lists default excluded app 密码")
 check(privacyTexts.contains(where: { $0.contains("忽略密码和敏感内容") }), "privacy page has ignore-passwords checkbox")
 check(privacyTexts.contains(where: { $0.contains("可能有遗漏") }), "privacy copy honestly says it cannot guarantee catching every password")
 check(privacyTexts.contains(where: { $0.contains("忽略自动生成的内容") }), "privacy page has ignore-auto-generated checkbox")

@@ -532,6 +532,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         let appearance = SegmentedPicker(titles: [system, L("浅色", "Light"), L("深色", "Dark")], label: appearanceTitle,
                                          target: self, action: #selector(changeAppearance(_:)))
         appearance.selectItem(at: InterfaceAppearance.allCases.firstIndex(of: prefs.appearance) ?? 0)
+        SegmentedPicker.alignColumns([language, appearance])
         addToPage(SettingsCard([
             SettingsRow(title: languageTitle, control: language),
             SettingsRow(title: appearanceTitle, control: appearance)
@@ -563,12 +564,17 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
 
         let release = PillButton(title: L("更新内容", "What’s New"), style: .blueText, target: self, action: #selector(openReleasePage(_:)))
         let update = PillButton(title: "", style: .secondary, target: self, action: #selector(updateTapped(_:)))
-        let version = SettingsRow(title: "Clipora \(AppIdentity.version)", note: " ", control: NSStackView(views: [release, update]))
-        let automatic = toggleRow(L("自动更新", "Update automatically"),
-                                  note: L("在后台下载，空闲时重新启动 Clipora 完成安装", "Download in the background, then restart Clipora when idle"),
-                                  #selector(autoUpdateToggled(_:)))
-        addToPage(SettingsCard([version, automatic.0]))
-        (updateRow, updateButton, releaseButton, autoUpdateSwitch) = (version, update, release, automatic.1)
+        let automaticTitle = L("自动更新", "Auto-update")
+        let automatic = toggle(automaticTitle, #selector(autoUpdateToggled(_:)))
+        let automaticLabel = makeLabel(automaticTitle, font: Fonts.system(12), color: Palette.textSecondary)
+        for view in [automatic, automaticLabel] {
+            view.toolTip = L("在后台下载，空闲时重新启动 Clipora 完成安装", "Download in the background, then restart Clipora when idle")
+        }
+        let controls = NSStackView(views: [release, update, automaticLabel, automatic])
+        controls.setCustomSpacing(16, after: update)
+        let version = SettingsRow(title: "Clipora \(AppIdentity.version)", note: " ", control: controls)
+        addToPage(SettingsCard([version]))
+        (updateRow, updateButton, releaseButton, autoUpdateSwitch) = (version, update, release, automatic)
 
         directPasteSwitch = direct.1
         permissionRow = permission
@@ -695,7 +701,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate, NSSearchFie
         switch action {
         case .check: updateButton.title = L("检查更新", "Check Now")
         case .download: updateButton.title = L("下载更新", "Download")
-        case .restart: updateButton.title = L("重启并更新", "Restart to Update")
+        case .restart: updateButton.title = L("重启并更新", "Restart")
         case .retry: updateButton.title = L("重试", "Try Again")
         case nil: break
         }

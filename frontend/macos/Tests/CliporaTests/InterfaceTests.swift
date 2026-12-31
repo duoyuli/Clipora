@@ -148,6 +148,14 @@ struct InterfaceTests {
         }
 
         panel.switchTab(.general)
+        root.layoutSubtreeIfNeeded()
+        // Language and Appearance line up column by column; the version and its switch share one row.
+        let pickers = views(SegmentedPicker.self, in: root).map { picker in views(NSButton.self, in: picker).map { $0.convert($0.bounds, to: root).minX } }
+        #expect(pickers.count == 2 && pickers[0] == pickers[1])
+        let automatic = try #require(views(NSSwitch.self, in: root).first { $0.accessibilityLabel() == "Auto-update" })
+        let version = try #require(views(NSTextField.self, in: root).first { $0.stringValue == "Clipora \(AppIdentity.version)" })
+        let row = try #require(views(SettingsRow.self, in: root).first { version.isDescendant(of: $0) })
+        #expect(automatic.isDescendant(of: row))
         let plain = try #require(views(NSSwitch.self, in: root).first { $0.accessibilityLabel() == "Always paste as plain text" })
         let before = app.preferences.alwaysPlainText
         plain.performClick(nil)
@@ -163,7 +171,7 @@ struct InterfaceTests {
         views(NSButton.self, in: history.daysPicker).last?.performClick(nil)
         #expect(!history.daysCustomRow.isHidden && root.frame.height > height)
         panel.applyCustomRetentionDays("0")
-        #expect(app.preferences.retentionDays == 30 && !history.daysCustomRow.noteLabel.isHidden)
+        #expect(app.preferences.retentionDays == 90 && !history.daysCustomRow.noteLabel.isHidden)
         panel.applyCustomRetentionDays("45")
         #expect(app.preferences.retentionDays == 45 && history.daysCustomField.stringValue == "45")
         panel.applyCustomRetentionDays("90")

@@ -24,6 +24,7 @@ public enum CapturePolicyDefaults {
         "com.agilebits.onepassword7",
         "com.agilebits.onepassword-osx",
         "com.apple.keychainaccess",
+        "com.apple.Passwords",
         "com.bitwarden.desktop",
         "com.lastpass.LastPass",
         "com.dashlane.dashlane",
@@ -60,7 +61,8 @@ public enum CapturePolicyDefaults {
         if passwordManagerAppNames.contains(name) { return true }
         if let bundle = bundleID?.lowercased(), !bundle.isEmpty {
             if passwordManagerBundleIDs.contains(where: { $0.lowercased() == bundle }) { return true }
-            if bundle.hasPrefix("com.1password.") || bundle.hasPrefix("com.agilebits.onepassword") || bundle.hasPrefix("com.apple.keychainaccess") {
+            if bundle.hasPrefix("com.1password.") || bundle.hasPrefix("com.agilebits.onepassword") || bundle.hasPrefix("com.apple.keychainaccess")
+                || bundle.hasPrefix("com.apple.passwords.") {
                 return true
             }
         }

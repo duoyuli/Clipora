@@ -313,15 +313,26 @@ public struct ExcludedApp: Codable, Equatable, Hashable, Sendable {
             }
         }
 
-    static func defaults(onePasswordInstalled: Bool) -> [ExcludedApp] {
+    /// Apple's Passwords app arrived in macOS 15.
+    static var hasPasswordsApp: Bool {
+        if #available(macOS 15, *) { return true }
+        return false
+    }
+
+    static func defaults(onePasswordInstalled: Bool, hasPasswordsApp: Bool = hasPasswordsApp) -> [ExcludedApp] {
         let keychain = ExcludedApp(name: "钥匙串访问", bundleID: "com.apple.keychainaccess")
-        return onePasswordInstalled ? [onePassword, keychain] : [keychain]
+        let passwords = ExcludedApp(name: "密码", bundleID: "com.apple.Passwords")
+        return (onePasswordInstalled ? [onePassword] : []) + [keychain] + (hasPasswordsApp ? [passwords] : [])
     }
 
     public static let defaultExcludedApps = defaults(onePasswordInstalled: hasOnePassword)
 
     public var displayName: String {
-        bundleID == "com.apple.keychainaccess" ? L("钥匙串访问", "Keychain Access") : name
+        switch bundleID {
+        case "com.apple.keychainaccess": return L("钥匙串访问", "Keychain Access")
+        case "com.apple.Passwords": return L("密码", "Passwords")
+        default: return name
+        }
     }
 
     /// Case-insensitive match on bundle id or app name. "1Password" also matches its
@@ -394,10 +405,10 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     public static let retentionDayPresets: [Int] = [7, 14, 30, 60, 90, 180, 365]
     public static let retentionDaysRange: ClosedRange<Int> = 1...3650
-    public static let defaultRetentionDays = 30
+    public static let defaultRetentionDays = 90
     public static let diskQuotaPresetsMB: [Int] = [500, 1024, 2048, 5120, 10240]
     public static let diskQuotaRangeMB: ClosedRange<Int> = 1...102400
-    public static let defaultDiskQuotaMB = 2048
+    public static let defaultDiskQuotaMB = 5120
     public static let bytesPerMB: Int64 = 1_048_576
     public static let bytesPerGB: Int64 = 1_073_741_824
     public static let secondsPerDay: TimeInterval = 86_400

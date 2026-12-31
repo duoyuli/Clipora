@@ -33,6 +33,15 @@ struct PrivacyPolicyTests {
         #expect(fromKeychain.clip == nil)
         #expect(fromKeychain.rejection == .excludedApp("钥匙串访问"))
 
+        // Apple's Passwords app, on the default list and still recognized once taken off it.
+        prefs.excludeApps = ExcludedApp.defaults(onePasswordInstalled: false, hasPasswordsApp: true)
+        let passwords = TestSupport.source("Passwords", bundle: "com.apple.Passwords")
+        #expect(evaluate(TestSupport.textSnapshot("secret"), source: passwords, prefs: prefs).rejection == .excludedApp("Passwords"))
+        prefs.excludeApps = []
+        #expect(evaluate(TestSupport.textSnapshot("secret"), source: passwords, prefs: prefs).rejection == .passwordManagerSource("Passwords"))
+        let menuBar = TestSupport.source("Passwords", bundle: "com.apple.Passwords.MenuBarExtra")
+        #expect(evaluate(TestSupport.textSnapshot("secret"), source: menuBar, prefs: prefs).rejection == .passwordManagerSource("Passwords"))
+
         // TextEdit not excluded by default → captured
         let allowed = evaluate(TestSupport.textSnapshot("normal text"), source: TestSupport.source("TextEdit", bundle: "com.apple.TextEdit"), prefs: prefs)
         #expect(allowed.didCapture)
