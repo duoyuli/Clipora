@@ -122,6 +122,7 @@ final class CliporaAppController: NSObject, NSApplicationDelegate, NSMenuDelegat
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        NSApp.mainMenu = .editShortcuts()
         applyPresentation()
         // Force lazily created controllers now that self is fully initialized.
         _ = shelfController

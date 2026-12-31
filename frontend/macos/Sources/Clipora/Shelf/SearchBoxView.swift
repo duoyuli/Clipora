@@ -112,6 +112,10 @@ final class SearchBoxView: NSView, NSTextFieldDelegate {
     func releaseCursor() {
         guard hasCursor else { return }
         hasCursor = false
+        // Text left selected would be what ⌘C copies, not the card.
+        if !hasMarkedText, let editor = textField.currentEditor(), editor.selectedRange.length > 0 {
+            editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0)
+        }
         stateChanged()
     }
 

@@ -267,6 +267,65 @@ struct InterfaceTests {
         #expect(!box.isExpanded && !box.filterButton.isHidden)
     }
 
+    @Test func editingShortcutsReachTheTextFields() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        // macOS sends these to a text field only if the main menu has them.
+        let edit = try #require(NSMenu.editShortcuts().items.last?.submenu)
+        let actions = Dictionary(uniqueKeysWithValues: edit.items.map { ($0.keyEquivalent, $0.action.map(NSStringFromSelector)) })
+        #expect(actions == ["a": "selectAll:", "c": "copy:", "v": "paste:", "x": "cut:", "z": "undo:", "Z": "redo:"])
+        #expect(edit.items.allSatisfy { $0.keyEquivalentModifierMask == .command && $0.target == nil })
+
+        _ = try app.store.save(try #require(ClipParser.parse(snapshot: ClipboardSnapshot(types: [.string], data: [.string: Data("alpha".utf8)]), source: .unknown)))
+        let shelf = app.shelfController.shelfView, box = shelf.searchBox
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> Bool {
+            app.shelfController.handleShelfKey(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)))
+        }
+        shelf.prepareForShow()
+        box.focus()
+        #expect(try press(0, .command) && !box.hasCursor)
+        let editor = try #require(box.textField.currentEditor())
+        editor.string = "alpha"
+        box.onQueryChange?("alpha")
+        // From the cards it leads back to the text and leaves the selecting to the menu.
+        #expect(try !press(0, .command) && box.hasCursor)
+        editor.selectAll(nil)
+        #expect(try !press(8, .command))
+        // Back on the cards nothing stays selected, so ⌘C copies the card.
+        #expect(try press(125) && !box.hasCursor && editor.selectedRange == NSRange(location: 5, length: 0))
+    }
+
+    @Test func pinboardDialogShowsItsLabelsInFull() throws {
+        _ = NSApplication.shared
+        let language = InterfaceLanguage.current
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = CliporaAppController(options: LaunchOptions(dataDir: dir))
+        defer {
+            InterfaceLanguage.current = language
+            app.dialogController.dismissSilently()
+            app.store.close()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        for current in [InterfaceLanguage.english, .chinese] {
+            InterfaceLanguage.current = current
+            app.dialogController.presentPinboard(isRename: false, title: "Pinboard", subtitle: "Name", initialName: "Secret",
+                                                 initialColorHex: BoardColors.defaultCustomColorHex, confirmLabel: "Create") { _, _ in nil }
+            let root = try #require(app.dialogController.panel.contentView)
+            root.layoutSubtreeIfNeeded()
+            let fields = views(NSTextField.self, in: root)
+            let color = try #require(fields.first { $0.stringValue == L("颜色", "Color") })
+            #expect(try color.frame.width >= #require(color.cell).cellSize.width)
+            let name = try #require(fields.first { $0.isEditable }), box = try #require(name.superview)
+            #expect(abs(name.frame.midY - box.bounds.midY) < 0.5 && name.frame.height == name.intrinsicContentSize.height)
+        }
+    }
+
     @Test func settingsPagesFitWithoutScrolling() throws {
         _ = NSApplication.shared
         let language = InterfaceLanguage.current

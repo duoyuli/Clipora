@@ -381,6 +381,13 @@ final class ShelfWindowController {
             return true
         }
 
+        // ⌘A selects the search text, from the cards too. The Edit menu does the selecting.
+        if code == 0, flags == [.meta] {
+            if shelfView.isMultiSelecting || box.textField.stringValue.isEmpty { return true }
+            box.takeCursor()
+            return false
+        }
+
         // Preserve normal field-editor copy only for an explicit text selection.
         if code == 8, flags == [.meta] {
             if let editor = shelfView.searchBox.textField.currentEditor(),

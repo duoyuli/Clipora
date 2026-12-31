@@ -1,5 +1,23 @@
 # 更新记录 / Changelog
 
+## 2026.12.31.16
+
+### 修复
+
+- 搜索框、Pinboard 名称和设置里的输入框现在支持 ⌘A 全选，以及 ⌘C、⌘X、⌘V 和 ⌘Z。
+- 在搜索框里全选后再去选卡片，文字会取消选中，⌘C 复制的是卡片。
+- 创建 Pinboard 的窗口里，英文界面的「Color」不再被截断，名称在输入框中垂直居中。
+
+<details><summary>English</summary>
+
+### Fixed
+
+- ⌘A now selects all the text in the search box, the pinboard name and the fields in Settings. ⌘C, ⌘X, ⌘V and ⌘Z work there too.
+- When you select the search text and then move to the cards, the text is deselected, so ⌘C copies the card.
+- In the New Pinboard window, “Color” is no longer cut off and the name is centered vertically in its field.
+
+</details>
+
 ## 2026.12.31.15
 
 ### 新功能

@@ -108,7 +108,8 @@ private final class RoundedFieldContainer: NSView {
 
     override func layout() {
         super.layout()
-        textField.frame = NSRect(x: 10, y: (bounds.height - 22) / 2, width: bounds.width - 20, height: 22)
+        let height = textField.intrinsicContentSize.height
+        textField.frame = NSRect(x: 10, y: (bounds.height - height) / 2, width: bounds.width - 20, height: height)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -308,9 +309,10 @@ final class DialogController {
         y += 34 + 14
 
         let swatchLabel = makeLabel(L("颜色", "Color"), font: Fonts.system(12, .medium), color: Palette.textSecondary)
-        swatchLabel.frame = NSRect(x: padding, y: y + 7, width: 32, height: 16)
+        let swatchLabelWidth = ceil(swatchLabel.cell?.cellSize.width ?? 0)
+        swatchLabel.frame = NSRect(x: padding, y: y + 7, width: swatchLabelWidth, height: 16)
         card.addSubview(swatchLabel)
-        var sx = padding + 36
+        var sx = padding + swatchLabelWidth + 4
         swatchViews = []
         for info in BoardColors.palette {
             let swatch = SwatchView(frame: NSRect(x: sx, y: y, width: 30, height: 30), hex: info.hex, colorName: info.name)
